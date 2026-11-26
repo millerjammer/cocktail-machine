@@ -18,7 +18,7 @@ function render(){
   $("#status").innerHTML=`<span class="dot ${cls}"></span><span>${m.state}</span>`;
   $("#mmsg").textContent=(m.estop?"⚠️ E-STOP PRESSED. ":"")+(m.message||"")+(m.maintenance?" · "+m.maintenance:"");
   $("#served").textContent=`· ${d.stats.served} served`;
-  $("#queue").innerHTML=d.queue.map(q=>`<tr><td>${q.id}</td><td>${esc(q.guest)}</td><td>${esc(q.drink)}</td><td>${q.status}${q.station?" · "+q.station:""}${q.status==="in_progress"?" "+Math.round(q.progress*100)+"%":""}${q.slot!=null?` <span class="muted">(slot ${q.slot+1})</span>`:""}</td>
+  $("#queue").innerHTML=d.queue.map(q=>`<tr><td>${q.id}</td><td>${esc(q.guest)}</td><td>${q.emoji?q.emoji+" ":""}${esc(q.drink)}</td><td>${q.status}${q.station?" · "+q.station:""}${q.status==="in_progress"?" "+Math.round(q.progress*100)+"%":""}${q.slot!=null?` <span class="muted">(slot ${q.slot+1})</span>`:""}</td>
     <td style="text-align:right">${q.status==="waiting_glass"?`<button class="sbtn" data-go="${q.id}">Go</button> `:""}${q.status!=="ready"?`<button class="sbtn" data-cancel="${q.id}">${q.status==="in_progress"?"Abort":"Cancel"}</button>`:""}</td></tr>`).join("")||`<tr><td colspan=5 class="muted">Queue empty</td></tr>`;
   renderTurntable($("#tt"), d, 300);
   const c=d.carousel; $("#ttinfo").innerHTML=`Index <b>${c.index}</b> · ${c.homed?"homed ✓":"<b style='color:var(--bad)'>NOT HOMED</b>"}${c.moving?" · moving":""}`;
@@ -28,7 +28,7 @@ function render(){
   $("#iceinfo").innerHTML=`${ic.enabled?"":"DISABLED · "}Hopper: <b>${ic.level_g==null?"no load cell":ic.level_g+" g"}</b> of ~${ic.capacity_g} g · jams cleared tonight: ${ic.jams}${ic.fault?` · <b style="color:var(--bad)">FAULT: ${esc(ic.fault)}</b>`:""}`;
   const sz=d.stir; $("#stirinfo").innerHTML=`${sz.enabled?"":"DISABLED · "}Spoon ${sz.homed?(sz.up?"up ✓":"DOWN "+sz.z_mm+" mm"):"<b style='color:var(--bad)'>not homed</b>"}${sz.busy?" · stirring":""}`;
   if(d.alerts?.length) $("#mmsg").textContent+=" · Alerts: "+d.alerts.slice(-3).join(" | ");
-  $("#recent").innerHTML=d.recent.map(r=>`<tr><td>${r.id}</td><td>${esc(r.guest)}</td><td>${esc(r.drink)}</td><td>${r.status}</td><td class="muted small">${esc(r.message)}</td></tr>`).join("");
+  $("#recent").innerHTML=d.recent.map(r=>`<tr><td>${r.id}</td><td>${esc(r.guest)}</td><td>${r.emoji?r.emoji+" ":""}${esc(r.drink)}</td><td>${r.status}</td><td class="muted small">${esc(r.message)}</td></tr>`).join("");
   if(!editing){
     const opts=['<option value="">— empty —</option>',...Object.entries(d.ingredients).map(([k,v])=>`<option value="${k}">${esc(v.name)}</option>`)].join("");
     $("#pumps").innerHTML=d.pumps.map(p=>{const pct=Math.round(100*p.level_ml/p.capacity_ml);const low=p.level_ml<d.low_level_ml;
@@ -48,6 +48,8 @@ function render(){
     $("#loadout").innerHTML=mi.loadout.map(x=>{const ok=cur[x.pump]===x.ingredient;const now=d.ingredients[cur[x.pump]]?.name||cur[x.pump]||"— empty —";
       return `<tr><td><b>${x.pump}</b></td><td>${esc(x.name)} <span class="muted small">${x.capacity_ml} ml${x.note?" · "+esc(x.note):""}</span></td><td>${ok?'<span style="color:var(--ok)">✓</span>':"⚠️ "+esc(now)}</td></tr>`}).join("")||'<tr><td colspan=3 class="muted">No loadout defined</td></tr>';
     $("#toppers").innerHTML=mi.hand_toppers?.length?"🫧 Hand-poured toppers to keep at the pickup spot: "+mi.hand_toppers.map(t=>`<b>${esc(t.name)}</b>`).join(", "):"";
+    const md=$("#menudrinks");
+    if(md) md.innerHTML=(mi.drinks||[]).map(d=>`<span class="tag">${d.emoji||"🍹"} ${esc(d.name)}</span>`).join(" ")||"";
   }
   const s=d.scale; $("#scale").textContent=s.enabled?`${s.grams==null?"no reading":s.grams.toFixed(1)+" g"} · factor ${(+s.scale_factor).toFixed(2)} · offset ${(+s.offset).toFixed(0)}`:"No load cell configured";
   bind();

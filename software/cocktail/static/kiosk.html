@@ -49,6 +49,7 @@ const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>"']/g,c=
 fetch("/api/info").then(r=>r.json()).then(i=>{$("#name").textContent=i.name;$("#url").textContent=i.url;
   if(i.wifi_ssid){$("#wifi").hidden=false;$("#ssid").textContent="1 · Join Wi-Fi: "+i.wifi_ssid;}});
 const WHERE={loaded:"glass loaded",transit:"moving",ice:"getting ice 🧊",pour:"pouring 🍹",stir:"stirring 🥄",to_pickup:"coming to the front",pickup:"READY — grab it!"};
+const qIcon=q=>q.emoji||"🍹";
 function render(s){
   const xmas=s.machine.theme==="christmas"; document.body.classList.toggle("theme-xmas", xmas);
   $("#step").textContent = xmas ? "🎄 Christmas bar · scan to order · we'll call your name" : "Scan to order · pick a drink · we'll call your name";
@@ -56,13 +57,13 @@ function render(s){
         on=s.queue.filter(q=>q.status==="in_progress"), up=s.queue.filter(q=>q.status==="queued");
   const st={idle:"open",running:"serving",moving:"serving",pickup:"serving",homing:"starting up",needs_home:"paused",paused:"paused",estop:"stopped",maintenance:"maintenance"};
   $("#state").textContent=st[s.machine.state]||s.machine.state;
-  if(ready.length){ $("#now").textContent=`🎉 ${ready.map(q=>q.guest).join(", ")} — your drink is ready!`; $("#nowsub").textContent="Take it from the front of the turntable"; }
+  if(ready.length){ $("#now").textContent=`🎉 ${ready.map(q=>`${q.guest}${q.emoji?" "+q.emoji:""}`).join(", ")} — your drink is ready!`; $("#nowsub").textContent=ready.map(q=>`${qIcon(q)} ${q.drink}`).join(" · ")+" · take it from the front of the turntable"; }
   else if(turn){ $("#now").textContent=`${turn.guest}, it's your turn`; $("#nowsub").textContent="Put an empty glass in the front holder — the machine adds ice"; }
   else if(on.length){ $("#now").textContent=on.map(q=>`${q.guest}: ${WHERE[q.station]||"in progress"}`).join(" · "); $("#nowsub").textContent=""; }
   else { $("#now").textContent=s.machine.state==="paused"?"Bar is paused ⏸":(xmas?"Ready for your order 🎄":"Ready for your order 🍸"); $("#nowsub").textContent=s.served?`${s.served} drink${s.served===1?"":"s"} served tonight`:""; }
   const w=s.wait; if(w) $("#kwait").textContent = (w.queue_len||w.in_flight) ? `⏱ Wait for a new order ≈ ${w.eta_s<60?"< 1 min":Math.round(w.eta_s/60)+" min"} · ${w.queue_len} in line` : "⏱ No wait - order now!";
   renderTurntable($("#tt"), s, Math.min(innerWidth*0.3, innerHeight*0.42));
-  $("#q").innerHTML=up.slice(0,5).map(q=>`<li><span>${q.position}. ${esc(q.guest)}</span><span>${esc(q.drink)}</span></li>`).join("")||'<li><span class="muted">Nobody waiting</span><span></span></li>';
+  $("#q").innerHTML=up.slice(0,5).map(q=>`<li><span>${q.position}. ${esc(q.guest)}</span><span>${qIcon(q)} ${esc(q.drink)}</span></li>`).join("")||'<li><span class="muted">Nobody waiting</span><span></span></li>';
 }
 const es=new EventSource("/api/events"); es.onmessage=e=>render(JSON.parse(e.data));
 setInterval(()=>{$("#qr").src="/qr.png?size=14&t="+Date.now()},600000);

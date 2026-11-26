@@ -29,6 +29,7 @@ ingredients:
 drinks:
   - id: margarita
     name: Margarita
+    emoji: "🍹"
     description: Tequila, orange liqueur and fresh lime. The classic.
     colors: ["#c6e86b", "#f5d76e"]
     glass: Rocks, salted rim
@@ -38,6 +39,7 @@ drinks:
     finish: Built over ice. Lime wheel.
   - id: tommys_margarita
     name: Tommy's Margarita
+    emoji: "🌵"
     description: The bartender's margarita - tequila, lime and a touch of sweetness.
     colors: ["#e7f59a", "#9ed36a"]
     glass: Rocks
@@ -47,6 +49,7 @@ drinks:
     finish: Over ice, lime wedge.
   - id: cranberry_margarita
     name: Cranberry Margarita
+    emoji: "🍒"
     description: Festive and tart - a margarita with a cranberry blush.
     colors: ["#ff6b8b", "#c2183c"]
     glass: Rocks, sugar rim
@@ -56,6 +59,7 @@ drinks:
     finish: Over ice, a few frozen cranberries.
   - id: cosmopolitan
     name: Cosmopolitan
+    emoji: "🍸"
     description: Vodka, orange liqueur, cranberry and lime. Pretty in pink.
     colors: ["#ff9ab0", "#e0457b"]
     glass: Coupe
@@ -66,6 +70,7 @@ drinks:
     finish: Stirred over ice by the machine. Strain into a chilled coupe if you like. Orange twist.
   - id: daiquiri
     name: Daiquiri
+    emoji: "🌴"
     description: Rum, lime, sugar. Three ingredients, perfectly balanced.
     colors: ["#f8f3dc", "#c9e68a"]
     glass: Coupe
@@ -76,6 +81,7 @@ drinks:
     finish: Stirred over ice by the machine. Strain into a coupe or enjoy on the rocks.
   - id: gimlet
     name: Gimlet
+    emoji: "🫒"
     description: Bright, bracing gin with lime and a little sugar.
     colors: ["#d9f0ea", "#8fd19e"]
     glass: Coupe or rocks
@@ -86,6 +92,7 @@ drinks:
     finish: Stirred over ice. Lime wheel.
   - id: vodka_gimlet
     name: Vodka Gimlet
+    emoji: "🧊"
     description: The smoother, cleaner cousin of the gimlet.
     colors: ["#eef6f8", "#a7e3b5"]
     glass: Coupe or rocks
@@ -96,6 +103,7 @@ drinks:
     finish: Over ice, lime wheel.
   - id: kamikaze
     name: Kamikaze
+    emoji: "💥"
     description: Equal parts vodka, triple sec and lime. Party-sized fun.
     colors: ["#fff1a8", "#b9e769"]
     glass: Rocks
@@ -105,6 +113,7 @@ drinks:
     finish: Over ice.
   - id: cape_codder
     name: Cape Codder
+    emoji: "🥤"
     description: Vodka and cranberry with a squeeze of lime. Easy-going.
     colors: ["#ff7a8f", "#9b1030"]
     glass: Highball with ice
@@ -114,6 +123,7 @@ drinks:
     finish: Lime wedge.
   - id: long_beach_iced_tea
     name: Long Beach Iced Tea
+    emoji: "🏖️"
     description: Five spirits, lime and cranberry. Strong - pace yourself.
     colors: ["#ff8c69", "#a3123a"]
     glass: Highball with ice
@@ -124,6 +134,7 @@ drinks:
     finish: Lemon wedge.
   - id: vodka_sour
     name: Vodka Sour
+    emoji: "🍋"
     description: Crisp and tangy sour, no fuss.
     colors: ["#fdf6c3", "#e4ef8a"]
     glass: Rocks
@@ -134,6 +145,7 @@ drinks:
     finish: Over ice, cherry if you have one.
   - id: cranberry_lime_cooler
     name: Cranberry Lime Cooler
+    emoji: "🌿"
     description: Zero-proof. Tart cranberry, lime and a little sweetness.
     colors: ["#ffb3c1", "#ff4d6d"]
     glass: Highball with ice
