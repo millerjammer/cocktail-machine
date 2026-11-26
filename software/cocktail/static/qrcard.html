@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>QR card</title>
+<style>
+ @page{size:letter;margin:12mm}
+ body{font-family:system-ui,sans-serif;margin:0}
+ .card{width:90mm;height:90mm;border:1px dashed #999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2mm;margin:0 auto 10mm}
+ .card img{width:64mm;height:64mm;image-rendering:pixelated}
+ .card h2{margin:0;font-size:5mm}.card p{margin:0;font-size:3mm;color:#444}
+ .note{text-align:center;color:#666;font-size:12px}
+</style></head>
+<body>
+<div class="card"><h2 id="n">Scan to order a cocktail</h2><img src="/qr.png?size=16" alt="QR"><p id="u"></p></div>
+<p class="note">Print at 100% scale. Cut on the dashed line (90 x 90 mm) and slide it into the front-panel QR window behind the clear acrylic.</p>
+<script>fetch("/api/info").then(r=>r.json()).then(i=>{document.getElementById("u").textContent=i.url;document.getElementById("n").textContent="Scan to order · "+i.name;});</script>
+</body></html>

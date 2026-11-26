@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Machine simulator</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/sim.css">
+</head>
+<body class="simpage">
+<div class="simwrap">
+  <header class="simtop">
+    <div class="brand"><div class="logo">🧪</div><div><h1 id="mname">Machine simulator</h1><small id="msub">PC prototype · everything below is simulated</small></div></div>
+    <div class="topctl">
+      <div class="seg" id="speed"><span>Speed</span><button data-s="1">1×</button><button data-s="3">3×</button><button data-s="10">10×</button></div>
+      <label class="tog"><input type="checkbox" id="auto"><span>Auto guests</span></label>
+      <span class="pill" id="state"><span class="dot"></span>…</span>
+    </div>
+  </header>
+  <nav class="simnav"><a href="/" target="_blank">📱 Guest page</a><a href="/kiosk" target="_blank">🖥 Kiosk</a><a href="/admin" target="_blank">🔧 Admin</a><span class="muted small" id="url"></span></nav>
+
+  <div class="simgrid">
+    <section class="panel stage">
+      <svg id="tt" viewBox="-300 -300 600 600" aria-label="turntable"></svg>
+      <div class="msg" id="msg"></div>
+    </section>
+
+    <section class="side">
+      <div class="panel">
+        <h2>Simulate</h2>
+        <div class="btns">
+          <button class="sbtn" data-a="place_glass">🥃 Place glass at front</button>
+          <button class="sbtn" data-a="remove_glass">✋ Take glass from pickup</button>
+          <button class="sbtn" data-a="random_orders" data-v="5">➕ 5 random orders</button>
+          <button class="sbtn" data-a="ice_jam" data-v="2">🧊 Ice jam (clears)</button>
+          <button class="sbtn" data-a="ice_jam" data-v="99">🧊 Ice jam (stuck)</button>
+          <button class="sbtn" data-a="refill_ice">🧊 Refill hopper</button>
+          <span class="row-gap"><select id="pumpsel"></select><button class="sbtn" id="empty">🍾 Empty bottle</button></span>
+          <button class="sbtn" data-a="refill_bottles">🍾 Refill all bottles</button>
+          <button class="sbtn" data-a="home">🏠 Home</button>
+          <button class="sbtn" id="pausebtn" data-a="pause">⏸ Pause bar</button>
+        </div>
+        <button class="estop" id="estop"><span>E-STOP</span><small>press to latch</small></button>
+        <p class="small muted" id="hint">Auto guests ON: simulated guests put glasses down and pick drinks up by themselves. Turn it off to do it with the buttons.</p>
+      </div>
+      <div class="panel">
+        <h2>Bottles <span class="muted small">pump activity glows</span></h2>
+        <div class="bottles" id="bottles"></div>
+      </div>
+      <div class="panel two">
+        <div><h2>Ice hopper</h2><div class="hopper"><i id="hopfill"></i><b id="hoptxt"></b></div><div class="small muted" id="iceinfo"></div></div>
+        <div><h2>Stir</h2><div class="spoonbox"><div class="rod" id="rod"></div></div><div class="small muted" id="stirinfo"></div></div>
+      </div>
+    </section>
+
+    <section class="panel qpanel">
+      <h2>Queue <span class="muted small" id="qsum"></span></h2>
+      <div id="queue" class="qlist"></div>
+      <h2 style="margin-top:14px">Throughput</h2>
+      <div class="kpis" id="kpis"></div>
+      <div id="batch" class="small"></div>
+    </section>
+  </div>
+</div>
+<div id="pinbox" class="pinbox" hidden><form class="panel" id="pinform"><h2>🔒 Admin PIN</h2><p class="small muted">Simulator buttons need the admin PIN (printed in the console when the server starts).</p><input id="pin" inputmode="numeric" autocomplete="off" placeholder="PIN"><button class="btn block">Unlock</button></form></div>
+<div id="toast" class="toast"></div>
+<script src="/static/sim.js"></script>
+</body>
+</html>
