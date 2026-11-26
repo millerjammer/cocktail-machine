@@ -25,12 +25,12 @@ lead-screw NEMA17 and 5 mm stainless rod, and gets every Christmas drink from or
 |---|---|
 | `BOM.md`, `BOM.csv` | 83 line items, est. prices, Amazon search links, **Owned** column + to-buy totals, v2.1→v2.2 delta |
 | `docs/OWNED_PARTS_V22.md` | v2.2: which of Jim's owned motion parts go where, and what is still to buy |
-| `docs/LATENCY_V22.md` | v2.2: per-drink order→ready times for all 12 Christmas drinks, drinks/hour, 50-guest load test |
+| `docs/LATENCY_V22.md` | v2.2: per-drink order→ready times for the Christmas menu, drinks/hour, 50-guest load test |
 | `BUILD_GUIDE.md` | Measure-first, print queue, 3-day hour-by-hour plan, operation, cleaning, troubleshooting |
 | `docs/WIRING.md` | Block diagram, Pi + MCP23017 pin tables, GPIO budget, stepper/ice/load-cell wiring, power budget |
 | `docs/TEST_RESULTS.md` | pytest, live 3-drink sim logs (classic + Christmas), clearance checks |
 | `docs/ICE_OPTIONS.md` | v2.1: 4 countertop nugget ice makers compared (links, prices, specs), recommendation, how it feeds the hopper |
-| `docs/CHRISTMAS_MENU.md` | v2.1: 8-bottle Christmas loadout, 12 drinks (5 wine-based, 2 zero-proof), mulling syrup, shopping list |
+| `docs/CHRISTMAS_MENU.md` | 8-bottle Christmas loadout, 17 drinks (7 wine-based, 2 zero-proof), mulling syrup, shopping list |
 | `software/` | FastAPI server, pipelining scheduler, turntable/ice/stir drivers, guest/admin/kiosk UIs, tests, installer |
 | `firmware/` | Why the Pi drives everything (and when to add an MCU), safety layers, `pin_test.py` bring-up menu |
 | `mechanical/` | Parametric OpenSCAD (46 STLs), renders, 13-check clearance checker, print settings/estimates/schedule |
@@ -55,7 +55,7 @@ lead-screw NEMA17 and 5 mm stainless rod, and gets every Christmas drink from or
   moves) instead of stepping slot by slot. Faster table: 6000 steps/s, 12000 steps/s².
 * **Async rinse:** the spoon rinses in the background once it is clear of the table, so the table can leave the stir station at once.
 * ETA model rebuilt from the real move profile; new `tools/latency_table.py` and `tests/test_latency.py` (54 tests).
-* Results (sim): order→ready **22-70 s** for the 12 Christmas drinks (v2.1: up to 138 s); ~135 drinks/h model capacity.
+* Results (sim): order→ready **22-70 s** for the Christmas drinks (v2.1: up to 138 s); ~135 drinks/h model capacity.
 
 **BOM:** core to buy **≈$1,220** (v2.1: ≈$1,161) with ≈$77 of owned parts. Motion −$92, high-flow pumps/tubing +$131, 1 more PETG spool +$20.
 
@@ -74,11 +74,12 @@ lead-screw NEMA17 and 5 mm stainless rod, and gets every Christmas drink from or
 * **Menu profiles**: `recipes.yaml` = classic, `recipes_<name>.yaml` = others; `machine.menu_profile` in `config.yaml`,
   `COCKTAIL_MENU` env, or **Admin → Menu** at runtime (remembered; refused while orders are queued). Each profile carries
   its **bottle loadout**; *Apply loadout* maps pumps 1–8 and marks them full.
-* **Christmas menu** (`recipes_christmas.yaml`): 12 drinks incl. 5 wine-based and 2 zero-proof on 8 still bottles; fizz
+* **Christmas menu** (`recipes_christmas.yaml`): 17 drinks incl. 7 wine-based and 2 zero-proof on 8 still bottles; fizz
   (Prosecco / ginger beer / soda) is a hand-poured **`top:`** shown on the card, drink sheet and ready screen with the
   garnish note. ABV includes toppers.
 * **Seasonal theme**: red/green, candy-stripe cards, gentle snow (honours reduce-motion) on guest + kiosk; auto/on/off in Admin.
 * Drinks can carry `emoji`, `garnish`, `base`, `top`; new glass icons (flute, wine).
+* Every classic and Christmas recipe has its own `emoji` (guest menu, drink sheet, queue, ready screen, kiosk and admin), with 🍹 as the fallback.
 * Tests: 30 → 36 (`tests/test_menus.py`); one timing-sensitive admin test made robust to a benign 409 race.
 
 ## Changelog: v1 (checkpoint 1) → v2

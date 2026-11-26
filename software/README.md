@@ -16,7 +16,7 @@ cocktail/
   static/         guest.html/js, admin.html/js, kiosk.html, qrcard.html, tt.js (turntable diagram), style.css
 config/config.yaml    machine, carousel, ice, stir, hardware pins, pump->bottle seed mapping
 config/recipes.yaml   classic menu: 8 ingredients, 12 cocktails (ml, method build|stir, ice_g, stir_s) + bottle loadout
-config/recipes_christmas.yaml   v2.1 Christmas menu: 12 drinks (5 wine, 2 zero-proof), hand-poured `top:` toppers, garnish notes
+config/recipes_christmas.yaml   Christmas menu: 17 drinks (7 wine, 2 zero-proof), hand-poured `top:` toppers, garnish notes, per-drink emoji
 deploy/               install.sh, cocktail.service, kiosk-setup.sh, uninstall.sh
 scripts/              make_qr.py (print QR PNG), all_off.py (systemd safety)
 tests/                49 pytest tests: core, app/API, carousel, menus, PC prototype (sim API, queue policy, ETAs, gzip SSE, LAN IP)
@@ -66,7 +66,7 @@ steppers disabled and un-homed, in-progress → failed, waiting → re-queued; n
 
 ## Adding drinks / ingredients
 **Menus (v2.1):** `recipes.yaml` is the *classic* profile; any `recipes_<name>.yaml` next to it is another profile
-(`title`, optional `theme: christmas`, `loadout:` pump → ingredient, `hand_toppers:`). Drinks may add `emoji`, `base`,
+(`title`, optional `theme: christmas`, `loadout:` pump → ingredient, `hand_toppers:`). Drinks should set `emoji` (unique per menu; falls back to 🍹), and may add `base`,
 `garnish` (shown at pickup) and `top: [{name, ml, abv}]` for anything fizzy that's poured by hand - never put carbonated
 liquids on a peristaltic pump. Pick the startup menu with `machine.menu_profile` / `COCKTAIL_MENU`, or switch in Admin → Menu.
 
