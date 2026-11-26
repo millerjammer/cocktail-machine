@@ -1,0 +1,184 @@
+# Christmas menu ("Miller Mixology - Christmas Bar"). Volumes in ml, ice in grams (nugget ice).
+# Rules this menu is designed around:
+#  * 8 STILL liquids on the pumps. Anything fizzy (Prosecco, ginger beer, soda) is a hand-poured `top:` -
+#    a peristaltic pump squeezes the CO2 out and foams the line, so the machine never pumps bubbles.
+#  * No shaking, no muddling, no hot drinks: everything is built or stirred over ice at station D.
+#    "Mulled" flavour comes from a cold spiced mulling syrup (recipe in docs/CHRISTMAS_MENU.md).
+#  * Garnishes are by hand at pickup (`garnish:`); the guest's phone shows the note.
+# Pump positions keep vodka / orange liqueur / lime / cranberry where the classic menu has them,
+# so switching menus means swapping only 4 bottles (2, 3, 4, 7).
+title: Christmas
+theme: christmas
+loadout:
+  1: {ingredient: vodka,             capacity_ml: 750}
+  2: {ingredient: bourbon,           capacity_ml: 750,  note: "swap: was gin"}
+  3: {ingredient: red_wine,          capacity_ml: 1500, note: "swap: was white rum - 1.5 L magnum or 2 bottles decanted into a 1.5 L carafe"}
+  4: {ingredient: pomegranate_juice, capacity_ml: 1420, note: "swap: was tequila - POM 48 oz"}
+  5: {ingredient: triple_sec,        capacity_ml: 750}
+  6: {ingredient: lime_juice,        capacity_ml: 1000}
+  7: {ingredient: mulling_syrup,     capacity_ml: 1000, note: "swap: was simple syrup - homemade, strained through a coffee filter"}
+  8: {ingredient: cranberry_juice,   capacity_ml: 1500}
+hand_toppers:
+  - {name: "Prosecco (or Cava / Champagne)", note: "keep on ice next to the pickup spot; ~90-100 ml per sparkling drink"}
+  - {name: "Ginger beer", note: "Rudolph's Mule, 90 ml"}
+  - {name: "Soda water", note: "Jingle Juice Spritz, 60 ml"}
+
+ingredients:
+  vodka:             {name: Vodka,                  abv: 40,   color: "#e8eef5"}
+  bourbon:           {name: Bourbon,                abv: 45,   color: "#c98a3c"}
+  red_wine:          {name: Dry Red Wine,           abv: 13.5, color: "#7b1630"}
+  pomegranate_juice: {name: Pomegranate Juice,      abv: 0,    color: "#a3123a"}
+  triple_sec:        {name: Orange Liqueur,         abv: 40,   color: "#ffb347"}
+  lime_juice:        {name: Fresh Lime Juice,       abv: 0,    color: "#c6e86b"}
+  mulling_syrup:     {name: Spiced Mulling Syrup,   abv: 0,    color: "#8a4b1e"}
+  cranberry_juice:   {name: Cranberry Juice,        abv: 0,    color: "#c2183c"}
+
+drinks:
+  # ------------------------------------------------------------ wine-based
+  - id: poinsettia
+    name: Poinsettia
+    emoji: "🌺"
+    base: sparkling wine
+    description: Cranberry and orange liqueur topped with chilled Prosecco. The Christmas-morning classic.
+    colors: ["#c2183c", "#f7d9a8"]
+    glass: Flute
+    ingredients: {cranberry_juice: 45, triple_sec: 15}
+    top: [{name: Prosecco, ml: 90, abv: 11}]
+    method: build
+    ice_g: 0
+    garnish: 3 fresh cranberries dropped in the glass
+  - id: mistletoe_royale
+    name: Mistletoe Royale
+    emoji: "🥂"
+    base: sparkling wine
+    description: A Kir Royale with a festive twist - pomegranate and mulling spice under a cap of bubbles.
+    colors: ["#a3123a", "#f3e3b5"]
+    glass: Flute
+    ingredients: {pomegranate_juice: 25, mulling_syrup: 10}
+    top: [{name: Prosecco, ml: 100, abv: 11}]
+    method: build
+    ice_g: 0
+    garnish: A few pomegranate arils and a small rosemary sprig
+  - id: frosty_mulled_wine
+    name: Frosty Mulled Wine
+    emoji: "🍷"
+    base: red wine
+    description: All the cinnamon, clove and orange of mulled wine, served cold over nugget ice.
+    colors: ["#7b1630", "#c98a3c"]
+    glass: Wine glass
+    ingredients: {red_wine: 120, mulling_syrup: 20, triple_sec: 10}
+    method: stir
+    stir_s: 8
+    ice_g: 90
+    garnish: Orange wheel, cinnamon stick and a star anise
+  - id: christmas_sangria
+    name: Christmas Sangria
+    emoji: "🎄"
+    base: red wine
+    description: Red wine, pomegranate, cranberry and orange liqueur with a whisper of spice.
+    colors: ["#8e1b3a", "#2f7d4f"]
+    glass: Wine glass
+    ingredients: {red_wine: 90, pomegranate_juice: 30, cranberry_juice: 30, triple_sec: 15, mulling_syrup: 10}
+    method: stir
+    stir_s: 6
+    ice_g: 120
+    garnish: Orange slice, diced green apple and a cinnamon stick (pre-cut fruit cup at the pickup spot)
+  - id: christmas_eve_sour
+    name: Christmas Eve Sour
+    emoji: "⭐"
+    base: bourbon + red wine
+    description: A New York Sour - spiced bourbon sour with a ribbon of red wine.
+    colors: ["#c98a3c", "#7b1630"]
+    glass: Rocks
+    ingredients: {bourbon: 50, lime_juice: 20, mulling_syrup: 20, red_wine: 20}
+    method: build
+    ice_g: 120
+    garnish: Lemon twist. For the layered look, pour the 20 ml of wine by hand over a spoon instead (see menu notes)
+  # ------------------------------------------------------------ spirit-based
+  - id: christmas_cosmo
+    name: Christmas Cosmo
+    emoji: "🍸"
+    base: vodka
+    description: Vodka, orange liqueur, cranberry and lime, stirred ice-cold and served on the rocks.
+    colors: ["#e0245e", "#ffb347"]
+    glass: Rocks
+    ingredients: {vodka: 45, triple_sec: 15, cranberry_juice: 30, lime_juice: 15}
+    method: stir
+    stir_s: 12
+    ice_g: 120
+    garnish: Sugared-cranberry pick and an orange twist
+  - id: rudolphs_mule
+    name: Rudolph's Mule
+    emoji: "🦌"
+    base: vodka
+    description: Cranberry-red vodka mule, finished with spicy ginger beer.
+    colors: ["#c2183c", "#e9c46a"]
+    glass: Copper mug or highball
+    ingredients: {vodka: 45, cranberry_juice: 45, lime_juice: 15}
+    top: [{name: Ginger beer, ml: 90, abv: 0}]
+    method: build
+    ice_g: 150
+    garnish: Lime wheel and a rosemary sprig
+  - id: yule_log_old_fashioned
+    name: Yule Log Old Fashioned
+    emoji: "🪵"
+    base: bourbon
+    description: Bourbon stirred long with mulling syrup - like a fireside in a glass.
+    colors: ["#b5651d", "#3b1f0e"]
+    glass: Rocks
+    ingredients: {bourbon: 60, mulling_syrup: 10}
+    method: stir
+    stir_s: 20
+    ice_g: 120
+    garnish: 2 dashes Angostura and an expressed orange peel (by hand)
+  - id: sleigh_ride
+    name: Sleigh Ride
+    emoji: "🛷"
+    base: bourbon
+    description: Bourbon with cranberry, pomegranate and lime - tart, bright and festive.
+    colors: ["#a3123a", "#c98a3c"]
+    glass: Rocks
+    ingredients: {bourbon: 45, cranberry_juice: 30, pomegranate_juice: 15, lime_juice: 15, mulling_syrup: 10}
+    method: stir
+    stir_s: 10
+    ice_g: 120
+    garnish: Rosemary sprig ("a snowy pine")
+  - id: red_ribbon_gimlet
+    name: Red Ribbon Gimlet
+    emoji: "🎀"
+    base: vodka
+    description: A vodka gimlet blushing with pomegranate and a little spice.
+    colors: ["#d7263d", "#c6e86b"]
+    glass: Rocks
+    ingredients: {vodka: 50, lime_juice: 20, pomegranate_juice: 20, mulling_syrup: 10}
+    method: stir
+    stir_s: 12
+    ice_g: 120
+    garnish: Lime wheel
+  # ------------------------------------------------------------ zero-proof
+  - id: jingle_juice_spritz
+    name: Jingle Juice Spritz
+    emoji: "🔔"
+    base: zero-proof
+    description: Cranberry, pomegranate, lime and spice, topped with soda. All the sparkle, none of the booze.
+    colors: ["#e0245e", "#2f7d4f"]
+    glass: Wine glass
+    ingredients: {cranberry_juice: 60, pomegranate_juice: 30, lime_juice: 15, mulling_syrup: 15}
+    top: [{name: Soda water, ml: 60, abv: 0}]
+    method: build
+    ice_g: 120
+    garnish: Rosemary sprig and a few cranberries
+    tags: [mocktail]
+  - id: reindeer_punch
+    name: Reindeer Punch
+    emoji: "⛄"
+    base: zero-proof
+    description: A chilled, spiced pomegranate-cranberry punch for designated drivers and kids at heart.
+    colors: ["#a3123a", "#8a4b1e"]
+    glass: Highball
+    ingredients: {pomegranate_juice: 60, cranberry_juice: 60, mulling_syrup: 20, lime_juice: 10}
+    method: stir
+    stir_s: 6
+    ice_g: 100
+    garnish: Orange wheel and a cinnamon stick
+    tags: [mocktail]
