@@ -38,7 +38,7 @@ press **Apply loadout** (maps pumps and marks them full), then **Prime 6s** each
 | 8 | Cranberry juice cocktail | Cranberry juice | 1.5 L |
 | by hand | **Prosecco** (or Cava/Champagne), **ginger beer**, **soda water**, Angostura bitters | | on ice at the pickup spot |
 
-## The drinks (12, incl. 2 zero-proof)
+## The drinks (17, incl. 2 zero-proof)
 
 ABV is before ice melt; pour time is the longest pump in the drink (pumps 1-4, 8 at ~5.5 ml/s, 5-7 at ~1.5 ml/s; pumps run in parallel). Ice is nugget ice, grams.
 
@@ -56,13 +56,18 @@ ABV is before ice melt; pour time is the longest pump in the drink (pumps 1-4, 8
 | 🎀 | **Red Ribbon Gimlet** | vodka | A vodka gimlet blushing with pomegranate and a little spice. | vodka 50, lime 20, pomegranate 20, mulling 10 | 120 | stir 12 s (rocks) | lime wheel |
 | 🔔 | **Jingle Juice Spritz** *(zero-proof)* | — | Cranberry, pomegranate, lime and spice topped with soda: all the sparkle, none of the booze. | cranberry 60, pomegranate 30, lime 15, mulling 15 | 120 | build (wine glass) | **top 60 soda**; rosemary + cranberries |
 | ⛄ | **Reindeer Punch** *(zero-proof)* | — | A chilled, spiced pomegranate-cranberry punch for designated drivers and kids at heart. | pomegranate 60, cranberry 60, mulling 20, lime 10 | 100 | stir 6 s (highball) | orange wheel, cinnamon stick |
+| 🎅 | **St. Nick's Mule** | bourbon | A bourbon mule with mulling spice, finished with fiery ginger beer. | bourbon 45, lime 15, mulling 10 | 150 | build (copper mug / highball) | **top 90 ginger beer**; lime wheel + cinnamon stick |
+| ❄️ | **Winter Wine Spritz** | red wine + sparkling | Red wine, cranberry and orange liqueur stretched with chilled Prosecco over ice. | red wine 60, cranberry 30, orange liqueur 15 | 90 | build (wine glass) | **top 90 Prosecco**; orange slice + rosemary |
+| 🔥 | **Fireside Toddy** | bourbon | A cold toddy: bourbon, mulling spice and a squeeze of lime over nugget ice. | bourbon 50, mulling 25, lime 15 | 120 | stir 10 s (rocks) | lemon twist, cinnamon stick |
+| 🍾 | **Spiced Cranberry Mimosa** | sparkling wine | A holiday mimosa - spiced cranberry under a pour of chilled Prosecco. | cranberry 45, mulling 10 | 0 | build (flute) | **top 90 Prosecco**; sugared cranberries |
+| 💜 | **Sugarplum Sour** | vodka | A spiced vodka sour blushed with cranberry - tart, silky and festive. | vodka 50, lime 20, mulling 15, cranberry 20 | 120 | stir 12 s (rocks) | sugared-cranberry pick |
 
 ABV / pour time (v2.2, from the running app; v2.1 in brackets): Poinsettia 10.6 % / 10 s (30) · Mistletoe Royale 8.1 % / 8 s (17) ·
 Frosty Mulled Wine 13.5 % / 22 s (80) · Christmas Sangria 10.4 % / 16 s (60) · Christmas Eve Sour 22.9 % / 17 s (33) ·
 Christmas Cosmo 22.9 % / 10 s (30) · Rudolph's Mule 9.2 % / 10 s (30) · Yule Log Old Fashioned 38.6 % (before dilution) / 11 s (40) ·
-Sleigh Ride 17.6 % / 10 s (30) · Red Ribbon Gimlet 20.0 % / 13 s (33) · Jingle Juice Spritz 0 % / 12 s (40) · Reindeer Punch 0 % / 17 s (40).
+Sleigh Ride 17.6 % / 10 s (30) · Red Ribbon Gimlet 20.0 % / 13 s (33) · Jingle Juice Spritz 0 % / 12 s (40) · Reindeer Punch 0 % / 17 s (40) · St. Nick's Mule 12.7 % / 10 s · Winter Wine Spritz 12.3 % / 11 s · Fireside Toddy 25.0 % / 21 s · Spiced Cranberry Mimosa 6.8 % / 8 s · Sugarplum Sour 19.0 % / 13 s.
 
-Wine-based: 5 (Poinsettia, Mistletoe Royale, Frosty Mulled Wine, Christmas Sangria, Christmas Eve Sour). Spirit-based: 5. Zero-proof: 2.
+Wine-based: 7 (Poinsettia, Mistletoe Royale, Frosty Mulled Wine, Christmas Sangria, Christmas Eve Sour, Winter Wine Spritz, Spiced Cranberry Mimosa). Spirit-based: 8. Zero-proof: 2.
 
 ## Spiced mulling syrup (pump 7) - makes ~0.9 L, keeps 2 weeks in the fridge
 
@@ -74,7 +79,7 @@ Simmer 10 min, take off the heat, steep 1 h covered. **Strain through a fine sie
 spice grit will wear the pump tube and can clog the 3 mm line. Cool, bottle, refrigerate. Prime pump 7 and run a
 20 s calibration (syrup is thicker than water: expect ~10–15 % lower ml/s than juice).
 
-## Shopping list (≈60 drinks: every drink ×5, plus ~30 ml per line for priming)
+## Shopping list (≈60 drinks of the original 12, plus a few rounds of the 5 new drinks; ~30 ml per line for priming)
 
 | Item | Need | Buy |
 |---|---|---|

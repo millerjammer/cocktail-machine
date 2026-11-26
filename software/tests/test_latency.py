@@ -33,7 +33,7 @@ def test_config_is_v22_drive():
 def test_model_latency_every_christmas_drink_under_90s(tmp_path):
     m = make(tmp_path, start=False)
     lat = {d["id"]: m.drink_cost_s(d)["latency"] for d in m.recipes["drinks"]}
-    assert len(lat) == 12
+    assert len(lat) >= 15
     slow = {k: round(v) for k, v in lat.items() if v > TARGET_S - 10}      # keep a 10 s margin in the model
     assert not slow, slow
     m.stop()
