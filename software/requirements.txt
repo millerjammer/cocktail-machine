@@ -1,0 +1,10 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pyyaml>=6.0
+qrcode[pil]>=7.4
+pillow>=10.0
+jinja2>=3.1
+smbus2>=0.4        # MCP23017 I/O expander (pure python, fine off-Pi too)
+# Raspberry Pi only (installed from apt as python3-lgpio / python3-gpiozero, venv uses --system-site-packages):
+# gpiozero>=2.0
+# lgpio>=0.2
