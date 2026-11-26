@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bar admin</title><link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="wrap" style="padding-bottom:40px">
+  <header class="top">
+    <div class="brand"><div class="logo">🛠️</div><div><h1>Bar Admin</h1><small id="sub">Cocktail Machine</small></div></div>
+    <span class="pill" id="status"><span class="dot"></span><span>…</span></span>
+  </header>
+
+  <div id="login" class="panel" style="max-width:360px;margin:40px auto">
+    <h2>🔒 Admin PIN</h2>
+    <form id="loginform"><input id="pin" type="password" inputmode="numeric" placeholder="PIN" autocomplete="current-password">
+    <div style="height:10px"></div><button class="btn block">Unlock</button></form>
+  </div>
+
+  <div id="app" hidden>
+    <div class="panel">
+      <h2>Machine</h2>
+      <div class="row-gap">
+        <button class="btn ghost" id="pause">Pause bar</button>
+        <button class="btn ok" id="resume">Resume bar</button>
+        <button class="btn danger" id="stop">■ Stop all motors now</button>
+        <button class="btn ghost" id="home">⌂ Home (spoon up, turntable)</button>
+        <a class="btn ghost" href="/kiosk" target="_blank">Kiosk view</a>
+        <a class="btn ghost" href="/qr-card" target="_blank">Print QR card</a>
+      </div>
+      <p class="small muted" id="mmsg" style="margin-bottom:0"></p>
+    </div>
+
+    <div class="panel">
+      <h2>Turntable</h2>
+      <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center">
+        <div class="tt" id="tt"></div>
+        <div style="flex:1;min-width:240px">
+          <div id="ttinfo" class="small muted">–</div>
+          <div class="row-gap" style="margin-top:10px">
+            <button class="sbtn" data-jog-i="-1">◀ −1 index</button><button class="sbtn" data-jog-i="1">+1 index ▶</button>
+            <button class="sbtn" data-jog-d="-2">−2°</button><button class="sbtn" data-jog-d="2">+2°</button>
+          </div>
+          <p class="small muted">Jogging by degrees un-homes the table (press Home afterwards). Index jogs are refused while glasses are on the turntable.</p>
+          <div id="interlocks" class="small"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Ice station</h2>
+      <div class="lvl" style="max-width:420px"><i id="icebar" style="width:0%"></i></div>
+      <div id="iceinfo" class="small muted">–</div>
+      <div class="row-gap" style="margin-top:10px">
+        <input class="num" id="icegrams" type="number" value="100" min="10" max="400"> g <button class="sbtn" id="icetest">Test dispense</button>
+        <button class="sbtn" id="icerev">Reverse auger 1 s</button>
+        <button class="sbtn" id="icetare">Tare (hopper EMPTY)</button>
+        <input class="num" id="icecalg" type="number" value="1000" min="100" max="5000"> g <button class="sbtn" id="icecal">Calibrate (weight in empty hopper)</button>
+        <button class="sbtn" id="iceclear">Clear fault</button>
+      </div>
+      <p class="small muted">Put a glass at station B before a test dispense. Tare only with the hopper empty — the level reading is hopper weight above the tare.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Stir station</h2>
+      <div id="stirinfo" class="small muted">–</div>
+      <div class="row-gap" style="margin-top:10px">
+        <input class="num" id="stirsec" type="number" value="5" min="1" max="30"> s <button class="sbtn" id="stirtest">Stir test (lowers spoon!)</button>
+        <button class="sbtn" id="rinse">Rinse spoon</button>
+      </div>
+      <p class="small muted">Stir test lowers the spoon at station D — put a glass of water there first.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Menu <span class="muted small" id="menutitle"></span></h2>
+      <div class="row-gap">
+        <label class="small muted">Profile <select id="menuprof" style="width:auto"></select></label>
+        <button class="sbtn" id="menuswitch">Switch menu</button>
+        <label class="small muted">Theme <select id="menutheme" style="width:auto"><option value="auto">auto (follow menu)</option><option value="on">on ❄️</option><option value="off">off</option></select></label>
+      </div>
+      <table style="margin-top:10px"><thead><tr><th>Pump</th><th>Bottle for this menu</th><th>Now loaded</th></tr></thead><tbody id="loadout"></tbody></table>
+      <div style="height:8px"></div>
+      <button class="sbtn" id="applyload">Apply loadout (after swapping bottles)</button>
+      <p class="small muted" id="toppers"></p>
+      <p class="small muted">Switching is refused while orders are in the queue. Apply loadout maps pumps 1–8 to the menu's bottles and marks them full — prime each swapped line afterwards.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Queue <span class="muted small" id="served"></span></h2>
+      <table><thead><tr><th>#</th><th>Guest</th><th>Drink</th><th>Status</th><th></th></tr></thead><tbody id="queue"></tbody></table>
+      <div style="height:10px"></div>
+      <button class="sbtn" id="clearq">Clear waiting queue</button>
+      <h2 style="margin-top:18px;font-size:15px">Recent</h2>
+      <table><tbody id="recent"></tbody></table>
+    </div>
+
+    <div class="panel">
+      <h2>Bottles & pumps</h2>
+      <div style="overflow-x:auto">
+      <table><thead><tr><th>Pump</th><th>Bottle</th><th>Level</th><th>ml/s</th><th>On</th><th>Actions</th></tr></thead><tbody id="pumps"></tbody></table>
+      </div>
+      <p class="small muted">Prime: runs the pump for 6 s to fill the line. Calibrate: hold a measuring cup (or a glass on the tared scale) under the spout, press <b>Cal 20s</b>, then enter the ml collected.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Cleaning</h2>
+      <p class="small muted">Move all dip tubes into a jug of warm water → run 30 s. Then food-safe sanitizer (e.g. Star San) → 30 s, wait 2 min. Then fresh water → 30 s. Finally lift tubes into air → 15 s to purge.</p>
+      <div class="row-gap"><input class="num" id="cleansec" type="number" value="30" min="1" max="60"> s <button class="btn ghost" id="clean">Run all pumps</button></div>
+    </div>
+
+    <div class="panel">
+      <h2>Pour scale (load cell at station C)</h2>
+      <div id="scale" class="small muted">–</div>
+      <div class="row-gap" style="margin-top:10px">
+        <button class="sbtn" id="tare">Tare (empty pad)</button>
+        <input class="num" id="known" type="number" value="500" min="1"> g
+        <button class="sbtn" id="calscale">Calibrate with known weight</button>
+        <button class="sbtn" id="readscale">Read</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="/static/tt.js"></script>
+<script src="/static/admin.js"></script>
+</body>
+</html>
