@@ -13,7 +13,7 @@ import threading
 import time
 from typing import Any, Callable
 
-from .config import list_profiles, load_recipes
+from .config import drink_emoji, list_profiles, load_recipes
 from .carousel import IceStation, InterlockError, Interlocks, Stirrer, Turntable
 from .db import Store
 from .events import Broadcaster
@@ -297,6 +297,9 @@ class Machine:
                 "profiles": list_profiles(), "theme": self.theme(),
                 "theme_mode": self.store.get_setting("seasonal_theme", self.mcfg.get("seasonal_theme", "auto")),
                 "loadout": lo, "hand_toppers": self.recipes.get("hand_toppers", []),
+                "drinks": [{"id": d["id"], "name": d["name"], "emoji": drink_emoji(d),
+                            "description": d.get("description") or "",
+                            "tags": d.get("tags") or []} for d in self.recipes.get("drinks") or []],
                 "loadout_applied": bool(lo) and all(pumps.get(x["pump"], {}).get("ingredient") == x["ingredient"] for x in lo)}
 
     def _busy_orders(self) -> int:
@@ -483,13 +486,16 @@ class Machine:
                 ahead += c["cost"] * cal
             pos = n if o["status"] == "queued" else 0
             queue.append({"id": o["id"], "guest": o["guest"], "drink": o["drink_name"], "drink_id": o["drink_id"],
+                          "emoji": drink_emoji(d),
                           "status": o["status"], "station": o["station"], "progress": self._progress(o),
                           "position": pos, "slot": o["slot"],
                           "stages": self.stages_for(d) if d else [],
                           "stages_done": [k for k, v in self.stage.get(o["id"], {}).items() if v is True],
                           "eta_s": round(eta / self.sim_speed) if o["status"] == "queued" else 0,
                           "eta_machine_s": round(eta) if o["status"] == "queued" else 0, "message": o["message"]})
-        recent = [{"id": o["id"], "guest": o["guest"], "drink": o["drink_name"], "status": o["status"],
+        recent = [{"id": o["id"], "guest": o["guest"], "drink": o["drink_name"],
+                   "emoji": drink_emoji(self.drinks.get(o["drink_id"])),
+                   "status": o["status"],
                    "message": o["message"], "finished": o["finished"]} for o in self.store.recent_orders(8)]
         by_id = {o["id"]: o for o in active}
         slots = []
@@ -497,6 +503,7 @@ class Machine:
             o = by_id.get(oid) if oid else None
             slots.append({"slot": s, "position": self.tt.station_of(s), "order_id": oid,
                           "guest": o["guest"] if o else None, "drink": o["drink_name"] if o else None,
+                          "emoji": drink_emoji(self.drinks.get(o["drink_id"])) if o else None,
                           "status": o["status"] if o else None})
         return {
             "type": "snapshot",

@@ -64,6 +64,17 @@ def load_config(path: str | os.PathLike | None = None) -> dict[str, Any]:
     return cfg
 
 
+DEFAULT_DRINK_EMOJI = "🍹"
+
+
+def drink_emoji(drink: dict[str, Any] | None) -> str:
+    """Recipe emoji, or a generic cocktail glass if the recipe left it blank."""
+    e = (drink or {}).get("emoji")
+    if isinstance(e, str) and e.strip():
+        return e.strip()
+    return DEFAULT_DRINK_EMOJI
+
+
 PROFILE_RE = __import__("re").compile(r"^[a-z0-9_]{1,32}$")
 
 
@@ -123,6 +134,7 @@ def validate_recipes(data: dict[str, Any]) -> None:
         d["stir_s"] = float(d.get("stir_s", 12 if method == "stir" else 0) or 0)
         if method == "stir" and not (3 <= d["stir_s"] <= 30):
             raise ValueError(f"drink {d['id']}: stir_s must be 3-30 s")
+        d["emoji"] = drink_emoji(d)
         # hand-poured toppers (sparkling wine, soda, ginger beer): never pumped - carbonation dies in a peristaltic pump
         tops = d.setdefault("top", []) or []
         if not isinstance(tops, list):

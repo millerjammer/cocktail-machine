@@ -11,6 +11,8 @@ from typing import Any, Callable
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from .config import drink_emoji
+
 NAMES = ["Ava", "Ben", "Cleo", "Dan", "Eve", "Finn", "Gus", "Hana", "Ivy", "Jack", "Kai", "Lea", "Max", "Nia",
          "Oli", "Pia", "Quin", "Rae", "Sam", "Tia", "Uma", "Vic", "Wes", "Xia", "Yan", "Zoe"]
 
@@ -37,7 +39,7 @@ def sim_state(m) -> dict[str, Any]:
             glass, grams = w.glass[s], w.grams[s]
         slots.append({"slot": s, "glass": glass, "grams": round(grams, 1), "order_id": oid,
                       "guest": o["guest"] if o else None, "drink": o["drink_name"] if o else None,
-                      "emoji": (d or {}).get("emoji"), "colors": (d or {}).get("colors"),
+                      "emoji": drink_emoji(d), "colors": (d or {}).get("colors"),
                       "status": o["status"] if o else None,
                       "stages_done": [k for k, v in m.stage.get(oid, {}).items() if v is True] if oid else []})
     pumps = []
