@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d0b14">
+<title>Order a drink</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><div class="logo">🍸</div><div><h1 id="mname">Cocktail Machine</h1><small id="hello">Pick a drink, we'll pour it</small></div></div>
+    <span class="pill" id="status"><span class="dot"></span><span>Open</span></span>
+  </header>
+  <div class="banner" id="banner"></div>
+  <div class="waitbar" id="waitbar" hidden></div>
+  <div class="tabs"><button class="on" data-tab="menu">Menu</button><button data-tab="queue">Queue <span id="qcount"></span></button></div>
+  <section id="tab-menu"><div class="grid" id="menu"></div></section>
+  <section id="tab-queue" hidden><div class="qlist" id="queue"></div></section>
+</div>
+
+<div class="tracker" id="tracker"></div>
+
+<div class="sheet-bg" id="sheetbg"></div>
+<div class="sheet" id="sheet"></div>
+
+<div class="sheet-bg" id="namebg"></div>
+<div class="sheet" id="namesheet">
+  <div class="grab"></div>
+  <h2>Welcome! 👋</h2>
+  <p class="muted">What name should we call when your drink is ready?</p>
+  <form id="nameform"><input id="nameinput" maxlength="24" autocomplete="given-name" placeholder="Your first name" required>
+  <div style="height:12px"></div><button class="btn block" type="submit">Let's go</button></form>
+  <p class="muted small">Please drink responsibly. Must be 21+ for alcoholic drinks.</p>
+</div>
+<div class="toast" id="toast"></div>
+<script src="/static/guest.js"></script>
+</body>
+</html>

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kiosk</title><link rel="stylesheet" href="/static/style.css">
+<style>
+ body{overflow:hidden;cursor:none}
+ .k{height:100vh;display:grid;grid-template-columns:1.05fr 1fr;gap:3vw;padding:4vh 4vw;align-items:center}
+ .qrbox{background:#fff;border-radius:28px;padding:2.2vh;display:inline-block;box-shadow:0 20px 60px #0009}
+ .qrbox img{display:block;width:min(30vw,52vh);height:auto;image-rendering:pixelated}
+ .qrs{display:flex;gap:2vw;align-items:flex-end}
+ .qrs .wifi img{width:min(13vw,22vh)}
+ h1{font-size:min(5vw,7vh);line-height:1.05}
+ .step{color:var(--muted);font-size:min(2vw,3vh);margin:1vh 0}
+ .now{font-size:min(3.4vw,5vh);font-weight:800}
+ .big-progress{height:3vh;border-radius:99px;background:#ffffff14;overflow:hidden;margin:2vh 0}
+ .big-progress>i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--gold));transition:width .25s;width:0}
+ .kq{list-style:none;padding:0;margin:2vh 0 0;font-size:min(2.2vw,3.2vh)}
+ .kq li{display:flex;justify-content:space-between;padding:1.1vh 0;border-bottom:1px solid var(--line)}
+ .kq li span:last-child{color:var(--muted)}
+ .state{font-size:min(1.8vw,2.6vh);letter-spacing:.2em;text-transform:uppercase;color:var(--gold)}
+</style>
+</head>
+<body>
+<div class="k">
+  <div>
+    <div class="state" id="state">open</div>
+    <h1 id="name">Cocktail Machine</h1>
+    <p class="step" id="step">Scan to order · pick a drink · we'll call your name</p>
+    <div class="qrs">
+      <div class="qrbox"><img id="qr" src="/qr.png?size=14" alt="Order QR"></div>
+      <div class="wifi" id="wifi" hidden><div class="qrbox"><img src="/qr-wifi.png?size=8" alt="WiFi QR"></div><p class="step" id="ssid"></p></div>
+    </div>
+    <p class="step" id="url"></p>
+    <p class="step" id="kwait"></p>
+  </div>
+  <div>
+    <div class="state">On the turntable</div>
+    <div class="now" id="now">Ready for your order 🍸</div>
+    <div class="step" id="nowsub"></div>
+    <div class="tt" id="tt"></div>
+    <div class="state" style="margin-top:2vh">Up next</div>
+    <ul class="kq" id="q"></ul>
+  </div>
+</div>
+<script src="/static/tt.js"></script>
+<script>
+const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+fetch("/api/info").then(r=>r.json()).then(i=>{$("#name").textContent=i.name;$("#url").textContent=i.url;
+  if(i.wifi_ssid){$("#wifi").hidden=false;$("#ssid").textContent="1 · Join Wi-Fi: "+i.wifi_ssid;}});
+const WHERE={loaded:"glass loaded",transit:"moving",ice:"getting ice 🧊",pour:"pouring 🍹",stir:"stirring 🥄",to_pickup:"coming to the front",pickup:"READY — grab it!"};
+function render(s){
+  const xmas=s.machine.theme==="christmas"; document.body.classList.toggle("theme-xmas", xmas);
+  $("#step").textContent = xmas ? "🎄 Christmas bar · scan to order · we'll call your name" : "Scan to order · pick a drink · we'll call your name";
+  const turn=s.queue.find(q=>q.status==="waiting_glass"), ready=s.queue.filter(q=>q.status==="ready"),
+        on=s.queue.filter(q=>q.status==="in_progress"), up=s.queue.filter(q=>q.status==="queued");
+  const st={idle:"open",running:"serving",moving:"serving",pickup:"serving",homing:"starting up",needs_home:"paused",paused:"paused",estop:"stopped",maintenance:"maintenance"};
+  $("#state").textContent=st[s.machine.state]||s.machine.state;
+  if(ready.length){ $("#now").textContent=`🎉 ${ready.map(q=>q.guest).join(", ")} — your drink is ready!`; $("#nowsub").textContent="Take it from the front of the turntable"; }
+  else if(turn){ $("#now").textContent=`${turn.guest}, it's your turn`; $("#nowsub").textContent="Put an empty glass in the front holder — the machine adds ice"; }
+  else if(on.length){ $("#now").textContent=on.map(q=>`${q.guest}: ${WHERE[q.station]||"in progress"}`).join(" · "); $("#nowsub").textContent=""; }
+  else { $("#now").textContent=s.machine.state==="paused"?"Bar is paused ⏸":(xmas?"Ready for your order 🎄":"Ready for your order 🍸"); $("#nowsub").textContent=s.served?`${s.served} drink${s.served===1?"":"s"} served tonight`:""; }
+  const w=s.wait; if(w) $("#kwait").textContent = (w.queue_len||w.in_flight) ? `⏱ Wait for a new order ≈ ${w.eta_s<60?"< 1 min":Math.round(w.eta_s/60)+" min"} · ${w.queue_len} in line` : "⏱ No wait - order now!";
+  renderTurntable($("#tt"), s, Math.min(innerWidth*0.3, innerHeight*0.42));
+  $("#q").innerHTML=up.slice(0,5).map(q=>`<li><span>${q.position}. ${esc(q.guest)}</span><span>${esc(q.drink)}</span></li>`).join("")||'<li><span class="muted">Nobody waiting</span><span></span></li>';
+}
+const es=new EventSource("/api/events"); es.onmessage=e=>render(JSON.parse(e.data));
+setInterval(()=>{$("#qr").src="/qr.png?size=14&t="+Date.now()},600000);
+</script>
+</body>
+</html>
