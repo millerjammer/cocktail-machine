@@ -1,0 +1,144 @@
+# Ingredient catalog + drink recipes (volumes in ml).
+# v2 fields: method: build | stir   ice_g: grams of ice added at station B (0 = none)
+#            stir_s: seconds at station D (method: stir only, 5-30 s)
+# A drink is shown on the menu only if every ingredient is mapped to an enabled
+# pump with enough liquid left. "garnish"/"finish" are shown to the guest.
+title: Classic
+theme: ""
+# bottle loadout for this menu (Admin -> Menu -> Apply loadout maps pumps 1-8 to these and marks them full)
+loadout:
+  1: {ingredient: vodka, capacity_ml: 750}
+  2: {ingredient: gin, capacity_ml: 750}
+  3: {ingredient: white_rum, capacity_ml: 750}
+  4: {ingredient: tequila, capacity_ml: 750}
+  5: {ingredient: triple_sec, capacity_ml: 750}
+  6: {ingredient: lime_juice, capacity_ml: 1000}
+  7: {ingredient: simple_syrup, capacity_ml: 750}
+  8: {ingredient: cranberry_juice, capacity_ml: 1500}
+
+ingredients:
+  vodka:           {name: Vodka,             abv: 40, color: "#e8eef5"}
+  gin:             {name: Gin,               abv: 41, color: "#d9f0ea"}
+  white_rum:       {name: White Rum,         abv: 40, color: "#f3ecd9"}
+  tequila:         {name: Blanco Tequila,    abv: 40, color: "#f5efc8"}
+  triple_sec:      {name: Triple Sec,        abv: 30, color: "#ffd27a"}
+  lime_juice:      {name: Fresh Lime Juice,  abv: 0,  color: "#c6e86b"}
+  simple_syrup:    {name: Simple Syrup 1:1,  abv: 0,  color: "#fff4d6"}
+  cranberry_juice: {name: Cranberry Juice,   abv: 0,  color: "#c2183c"}
+
+drinks:
+  - id: margarita
+    name: Margarita
+    description: Tequila, orange liqueur and fresh lime. The classic.
+    colors: ["#c6e86b", "#f5d76e"]
+    glass: Rocks, salted rim
+    ingredients: {tequila: 50, triple_sec: 20, lime_juice: 25}
+    method: build
+    ice_g: 120
+    finish: Built over ice. Lime wheel.
+  - id: tommys_margarita
+    name: Tommy's Margarita
+    description: The bartender's margarita - tequila, lime and a touch of sweetness.
+    colors: ["#e7f59a", "#9ed36a"]
+    glass: Rocks
+    ingredients: {tequila: 60, lime_juice: 30, simple_syrup: 15}
+    method: build
+    ice_g: 120
+    finish: Over ice, lime wedge.
+  - id: cranberry_margarita
+    name: Cranberry Margarita
+    description: Festive and tart - a margarita with a cranberry blush.
+    colors: ["#ff6b8b", "#c2183c"]
+    glass: Rocks, sugar rim
+    ingredients: {tequila: 45, triple_sec: 15, lime_juice: 20, cranberry_juice: 45}
+    method: build
+    ice_g: 120
+    finish: Over ice, a few frozen cranberries.
+  - id: cosmopolitan
+    name: Cosmopolitan
+    description: Vodka, orange liqueur, cranberry and lime. Pretty in pink.
+    colors: ["#ff9ab0", "#e0457b"]
+    glass: Coupe
+    ingredients: {vodka: 40, triple_sec: 15, cranberry_juice: 30, lime_juice: 15}
+    method: stir
+    ice_g: 90
+    stir_s: 15
+    finish: Stirred over ice by the machine. Strain into a chilled coupe if you like. Orange twist.
+  - id: daiquiri
+    name: Daiquiri
+    description: Rum, lime, sugar. Three ingredients, perfectly balanced.
+    colors: ["#f8f3dc", "#c9e68a"]
+    glass: Coupe
+    ingredients: {white_rum: 60, lime_juice: 25, simple_syrup: 15}
+    method: stir
+    ice_g: 90
+    stir_s: 15
+    finish: Stirred over ice by the machine. Strain into a coupe or enjoy on the rocks.
+  - id: gimlet
+    name: Gimlet
+    description: Bright, bracing gin with lime and a little sugar.
+    colors: ["#d9f0ea", "#8fd19e"]
+    glass: Coupe or rocks
+    ingredients: {gin: 60, lime_juice: 22, simple_syrup: 18}
+    method: stir
+    ice_g: 100
+    stir_s: 12
+    finish: Stirred over ice. Lime wheel.
+  - id: vodka_gimlet
+    name: Vodka Gimlet
+    description: The smoother, cleaner cousin of the gimlet.
+    colors: ["#eef6f8", "#a7e3b5"]
+    glass: Coupe or rocks
+    ingredients: {vodka: 60, lime_juice: 22, simple_syrup: 18}
+    method: stir
+    ice_g: 100
+    stir_s: 12
+    finish: Over ice, lime wheel.
+  - id: kamikaze
+    name: Kamikaze
+    description: Equal parts vodka, triple sec and lime. Party-sized fun.
+    colors: ["#fff1a8", "#b9e769"]
+    glass: Rocks
+    ingredients: {vodka: 30, triple_sec: 30, lime_juice: 30}
+    method: build
+    ice_g: 110
+    finish: Over ice.
+  - id: cape_codder
+    name: Cape Codder
+    description: Vodka and cranberry with a squeeze of lime. Easy-going.
+    colors: ["#ff7a8f", "#9b1030"]
+    glass: Highball with ice
+    ingredients: {vodka: 45, cranberry_juice: 110, lime_juice: 10}
+    method: build
+    ice_g: 150
+    finish: Lime wedge.
+  - id: long_beach_iced_tea
+    name: Long Beach Iced Tea
+    description: Five spirits, lime and cranberry. Strong - pace yourself.
+    colors: ["#ff8c69", "#a3123a"]
+    glass: Highball with ice
+    ingredients: {vodka: 15, gin: 15, white_rum: 15, tequila: 15, triple_sec: 15, lime_juice: 20, simple_syrup: 10, cranberry_juice: 60}
+    method: stir
+    ice_g: 150
+    stir_s: 10
+    finish: Lemon wedge.
+  - id: vodka_sour
+    name: Vodka Sour
+    description: Crisp and tangy sour, no fuss.
+    colors: ["#fdf6c3", "#e4ef8a"]
+    glass: Rocks
+    ingredients: {vodka: 60, lime_juice: 30, simple_syrup: 20}
+    method: stir
+    ice_g: 100
+    stir_s: 12
+    finish: Over ice, cherry if you have one.
+  - id: cranberry_lime_cooler
+    name: Cranberry Lime Cooler
+    description: Zero-proof. Tart cranberry, lime and a little sweetness.
+    colors: ["#ffb3c1", "#ff4d6d"]
+    glass: Highball with ice
+    ingredients: {cranberry_juice: 120, lime_juice: 20, simple_syrup: 15}
+    method: build
+    ice_g: 150
+    finish: Top with soda water if you like. Mint sprig.
+    tags: [mocktail]

@@ -1,0 +1,129 @@
+# ---------------------------------------------------------------------------
+# Cocktail machine v2 (carousel) configuration.  Values here SEED the SQLite
+# database on first start; pump mapping / calibration / bottle levels are then
+# edited live from Admin (http://<pi>/admin) and persisted in SQLite.
+# ---------------------------------------------------------------------------
+machine:
+  name: "Miller Mixology"
+  public_url: ""                # QR target; blank = auto-detect http://<pi-ip>[:port]
+  port: 80
+  admin_pin: "2468"             # CHANGE ME
+  menu_profile: classic         # classic (recipes.yaml) | christmas (recipes_christmas.yaml) | <name> -> recipes_<name>.yaml
+                                # first-boot default only: Admin -> Menu switches it at runtime and remembers the choice
+  seasonal_theme: auto          # auto = follow the menu's theme | on | off (snow + red/green accents on guest + kiosk)
+  simulation: auto              # auto | true | false
+  sim_speed: 1.0
+  max_queue: 60                 # whole queue (PC prototype: raised from 30 so a 50-guest burst fits)
+  max_active_orders_per_guest: 2  # per name OR per phone (device id); 1 = "one drink at a time" party rule, 0 = off
+  batch_hint_wait_s: 900        # when the wait for a new order passes 15 min: guests see "quickest drinks", host sees batch hints
+  batch_hint_min: 4             # host hint "pre-batch a jug" when >= this many of one drink are waiting
+  sim_glass_place_s: 0.5        # simulation only: seconds a simulated guest takes to put a glass down (try 8 for realism)
+  sim_auto_loadout: true        # simulation only: map the pumps to the menu's bottle loadout at start-up
+  glass_detect: auto            # auto (IR sensor OR POUR button OR phone tap) | button | phone | none
+  glass_wait_timeout_s: 180     # total time a guest may take to load a glass before "missed"
+  glass_settle_s: 1.0
+  pickup_hold_s: 60             # a finished drink waits this long at A before the table may move it on
+  pickup_est_s: 6               # ETA model: typical seconds for a guest to lift their drink off the front holder
+  sse_min_interval_s: 0.5       # live updates: newest snapshot at most every 0.5 s per phone (keeps Wi-Fi traffic sane with 50 guests)
+  sse_gzip: true                # compress the live-update stream (16 KB snapshots -> <1 KB on the wire)
+  pour_concurrency: 4
+  max_pump_seconds: 150
+  low_level_warn_ml: 120
+  verify_tolerance: 0.6
+  auto_home: true               # home stir Z + turntable on start-up (never automatically after an e-stop)
+wifi:
+  ssid: ""
+  password: ""
+  security: WPA
+
+carousel:
+  slots: 6                      # glass positions on the turntable (60 deg apart)
+  stations: {load: 0, ice: 2, pour: 3, stir: 4}   # position index of each station (0 = front, CCW from above)
+  motor_steps_per_rev: 200
+  microsteps: 8                 # v2.2 TMC2209 MS1/MS2 = 1/8 (driver interpolates to 1/256)
+  gear_ratio: 13.5              # v2.2 GT2 belt: 270-tooth printed ring on the hub / 20T GT2 pulley -> 3600 steps per 60 deg
+  index_speed_sps: 6000         # cruise step rate: 60 deg in ~1.2 s, 180 deg in ~2.3 s (glass sees < 0.05 g)
+  accel_sps2: 12000
+  home_speed_sps: 900
+  express_moves: true           # v2.2: one multi-index move straight to the next station a glass needs (skips unused stations)
+  home_offset_steps: 0          # steps from the hall-sensor edge to "slot 0 exactly at A"
+  drip_delay_s: 2.0             # wait after a pour before moving (nozzle stops dripping)
+  load_wait_s: 25               # max wait for a glass at A when other drinks need to move on
+
+ice:
+  enabled: true
+  # v2.1 hopper holds ~1.5 L to the MAX ICE line: ~1100 g of cubes/crushed, ~750 g of NUGGET ice.
+  # Nugget preset (GE Opal / Silonn etc., docs/ICE_OPTIONS.md): capacity_g 750, rate_g_s 12, jam_min_g 3, overshoot_g 5
+  capacity_g: 1100
+  low_level_g: 250
+  rate_g_s: 18                  # nominal auger throughput (used for time fallback / ETA); nugget ~12
+  pulse_s: 0.8                  # auger runs in pulses; hopper is weighed between pulses
+  settle_s: 0.3
+  max_s: 30                     # give up after this much auger run time
+  jam_min_g: 4                  # < this many grams per pulse = no progress
+  jam_pulses: 2                 # consecutive no-progress pulses -> jam
+  reverse_s: 0.6
+  retries: 3
+  overshoot_g: 8                # stop this early; cubes in flight land after the stop (nugget: 5)
+
+stir:
+  enabled: true
+  steps_per_mm: 200             # v2.2 Iverntech NEMA17 + T8 lead screw (8 mm/rev), 200 x 1/8 microsteps (TMC2209 standalone MS1=MS2=GND)
+  stroke_mm: 200
+  stir_depth_mm: 190            # 0 = fully up (home). Tip ~15 mm above the glass floor (mechanical/params.scad)
+  rinse_depth_mm: 35            # dips the spoon into the rinse cup
+  speed_mm_s: 40                # 8000 sps (lgpio comfort limit); ~5 s for the 190 mm plunge
+  rinse_async: true             # v2.2: rinse the spoon in the background once it is up - the drink moves on at once
+  home_speed_mm_s: 15
+  spin_rinse_s: 2.0
+  spin_dry_s: 1.0
+  rinse_fill_s: 2.0
+  servo_cup_in_deg: 90          # rinse cup under the spoon (drip guard)
+  servo_cup_out_deg: 0          # cup swung clear
+
+hardware:
+  pump_active_high: true
+  estop_gpio: 19                # e-stop NO contact -> GND
+  stepper_enable_gpio: 4        # TMC2209 EN (active LOW, shared). GPIO4 pulls UP at boot = drivers off
+  servo_gpio: 18                # rinse-cup servo (hardware PWM pin)
+  turntable: {step_gpio: 12, dir_gpio: 13, home_gpio: 11}   # A3144 hall sensor, open collector, active low
+  stir_z:    {step_gpio: 10, dir_gpio: 9,  home_gpio: 7}    # top endstop, active low
+  mcp23017:
+    bus: 1
+    address: 0x20
+    pins:                       # 0-7 = GPA0-7, 8-15 = GPB0-7
+      button: 0                 # POUR button -> GND
+      ir_load: 1                # E18-D80NK at station A (NPN, active low)
+      ir_ice: 2
+      ir_stir: 3
+      pour_led: 8               # D4184 #9 -> POUR button LED
+      stir_motor: 9             # D4184 #10 -> stir spin motor
+      rinse_pump: 10            # D4184 #11 -> pump 9 (rinse water)
+      ice_in1: 11               # DRV8871 IN1
+      ice_in2: 12               # DRV8871 IN2
+  led_ring_gpio: null
+  scale:                        # pour-station load cell (puck lift pad)
+    enabled: true
+    dout_gpio: 20
+    sck_gpio: 21
+    scale_factor: 420.0
+    offset: 0
+    glass_min_g: 60
+  ice_scale:                    # 10 kg cell the ice module hangs from
+    enabled: true
+    dout_gpio: 5
+    sck_gpio: 6
+    scale_factor: 210.0
+    offset: 0
+
+pumps:
+  # v2.2: pumps 1-4 and 8 are Kamoer KPHM400 high-flow pumps (400 ml/min nominal, B25 BPT 4.8 x 8 mm tube),
+  # seeded at a conservative 5.5 ml/s - calibrate in Admin.  5-7 stay standard 1.5 ml/s pumps (small measures).
+  - {id: 1, gpio: 17, ingredient: vodka,           ml_per_sec: 5.50, capacity_ml: 750,  level_ml: 750,  model: KPHM400}
+  - {id: 2, gpio: 27, ingredient: gin,             ml_per_sec: 5.50, capacity_ml: 750,  level_ml: 750,  model: KPHM400}
+  - {id: 3, gpio: 22, ingredient: white_rum,       ml_per_sec: 5.50, capacity_ml: 750,  level_ml: 750,  model: KPHM400}
+  - {id: 4, gpio: 23, ingredient: tequila,         ml_per_sec: 5.50, capacity_ml: 750,  level_ml: 750,  model: KPHM400}
+  - {id: 5, gpio: 24, ingredient: triple_sec,      ml_per_sec: 1.50, capacity_ml: 750,  level_ml: 750}
+  - {id: 6, gpio: 25, ingredient: lime_juice,      ml_per_sec: 1.50, capacity_ml: 1000, level_ml: 1000}
+  - {id: 7, gpio: 16, ingredient: simple_syrup,    ml_per_sec: 1.20, capacity_ml: 750,  level_ml: 750}
+  - {id: 8, gpio: 26, ingredient: cranberry_juice, ml_per_sec: 5.50, capacity_ml: 1500, level_ml: 1500, model: KPHM400}
