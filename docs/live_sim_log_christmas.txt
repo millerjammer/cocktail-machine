@@ -1,0 +1,32 @@
+Live sim on port 8093, wall-clock seconds (server --speed applies)
+    0.7s  idx=0  state=moving     busy=-              Jim:in_progress/loaded  Bob:queued/-  Cy:queued/-
+    1.5s  idx=1  state=running    busy=load           Jim:in_progress/transit  Bob:waiting_glass/load  Cy:queued/-
+    2.0s  idx=1  state=moving     busy=-              Jim:in_progress/transit  Bob:in_progress/loaded  Cy:queued/-
+    2.7s  idx=2  state=running    busy=load,ice       Jim:in_progress/ice  Bob:in_progress/transit  Cy:waiting_glass/load
+    3.2s  idx=2  state=running    busy=ice            Jim:in_progress/ice  Bob:in_progress/transit  Cy:in_progress/loaded
+    6.5s  idx=2  state=moving     busy=-              Jim:in_progress/ice  Bob:in_progress/transit  Cy:in_progress/loaded
+    7.3s  idx=3  state=running    busy=ice,pour       Jim:in_progress/pour  Bob:in_progress/ice  Cy:in_progress/transit
+   10.2s  idx=3  state=running    busy=pour           Jim:in_progress/pour  Bob:in_progress/ice  Cy:in_progress/transit
+   17.3s  idx=3  state=running    busy=-              Jim:in_progress/pour  Bob:in_progress/ice  Cy:in_progress/transit
+   17.8s  idx=3  state=moving     busy=-              Jim:in_progress/pour  Bob:in_progress/ice  Cy:in_progress/transit
+   18.6s  idx=4  state=running    busy=ice,pour       Jim:in_progress/to_pickup  Bob:in_progress/pour  Cy:in_progress/ice
+   20.8s  idx=4  state=running    busy=pour           Jim:in_progress/to_pickup  Bob:in_progress/pour  Cy:in_progress/ice
+   38.8s  idx=4  state=running    busy=-              Jim:in_progress/to_pickup  Bob:in_progress/pour  Cy:in_progress/ice
+   39.3s  idx=4  state=moving     busy=-              Jim:in_progress/to_pickup  Bob:in_progress/pour  Cy:in_progress/ice
+   40.1s  idx=5  state=running    busy=pour,stir      Jim:in_progress/to_pickup  Bob:in_progress/stir  Cy:in_progress/pour
+   48.5s  idx=5  state=running    busy=pour           Jim:in_progress/to_pickup  Bob:in_progress/stir  Cy:in_progress/pour
+   66.7s  idx=5  state=running    busy=-              Jim:in_progress/to_pickup  Bob:in_progress/stir  Cy:in_progress/pour
+   67.5s  idx=5  state=moving     busy=-              Jim:in_progress/to_pickup  Bob:in_progress/stir  Cy:in_progress/pour
+   68.3s  idx=0  state=running    busy=stir           Jim:ready/pickup  Bob:in_progress/to_pickup  Cy:in_progress/stir
+   76.9s  idx=0  state=moving     busy=-              Bob:in_progress/to_pickup  Cy:in_progress/stir
+   77.6s  idx=1  state=pickup     busy=-              Bob:ready/pickup  Cy:in_progress/to_pickup
+   79.1s  idx=1  state=moving     busy=-              Cy:in_progress/to_pickup
+   79.9s  idx=2  state=pickup     busy=-              Cy:ready/pickup
+   81.2s  idx=2  state=idle       busy=-              
+
+Screenshots: {"pipeline": "7.3s busy=['ice', 'pour']", "ready": "68.3s"}
+
+Results:
+  #1 Jim  Rudolph's Mule         done   Enjoy!
+  #2 Bob  Christmas Sangria      done   Enjoy!
+  #3 Cy   Frosty Mulled Wine     done   Enjoy!
