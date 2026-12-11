@@ -20,6 +20,10 @@ class ServoController:
     def set_us(self, channel: int, us: float | None) -> None:   # None = output off (servo limp)
         raise NotImplementedError
 
+    def set_duty(self, channel: int, duty: float) -> None:
+        """Plain PWM duty 0.0-1.0 (0 = steady OFF, 1 = steady ON). Used by "pca:N" pump outputs."""
+        raise NotImplementedError(f"{self.name} has no plain PWM outputs")
+
     def close(self) -> None:
         pass
 
@@ -28,13 +32,19 @@ class SimServoController(ServoController):
     def __init__(self, name: str = "sim", channels: int = 16):
         self.name, self.channels = name, channels
         self.us: dict[int, float | None] = {}
+        self.duty: dict[int, float] = {}
 
     def set_us(self, channel: int, us: float | None) -> None:
         self.us[channel] = us
 
+    def set_duty(self, channel: int, duty: float) -> None:
+        self.duty[channel] = max(0.0, min(1.0, float(duty)))
+
 
 class PCA9685(ServoController):
-    """16-channel 12-bit PWM at 50 Hz. MODE1/prescale per the NXP datasheet (25 MHz internal oscillator)."""
+    """16-channel 12-bit PWM (default 50 Hz). MODE1/prescale per the NXP datasheet (25 MHz internal oscillator).
+    ONE instance per chip: the spin-arm servo (set_us) and the "pca:N" pumps (set_duty) share it via ServoBus. The
+    chip has a single PWM frequency for all 16 channels, so pumps run at the servo's frequency (50 Hz)."""
     name, channels = "pca9685", 16
     MODE1, MODE2, PRESCALE, LED0_ON_L, ALL_LED_OFF_H = 0x00, 0x01, 0xFE, 0x06, 0xFD
 
@@ -61,6 +71,18 @@ class PCA9685(ServoController):
             ticks = int(round(us * self.freq * 4096 / 1_000_000))
             ticks = max(0, min(4095, ticks))
             self.bus.write_i2c_block_data(self.addr, reg, [0, 0, ticks & 0xFF, ticks >> 8])
+
+    def set_duty(self, channel: int, duty: float) -> None:
+        d = max(0.0, min(1.0, float(duty)))
+        with self.lock:
+            reg = self.LED0_ON_L + 4 * int(channel)
+            if d <= 0.0:
+                self.bus.write_i2c_block_data(self.addr, reg, [0, 0, 0, 0x10])       # full OFF
+            elif d >= 1.0:
+                self.bus.write_i2c_block_data(self.addr, reg, [0, 0x10, 0, 0])       # full ON (no switching)
+            else:
+                ticks = max(1, min(4095, int(round(d * 4096))))
+                self.bus.write_i2c_block_data(self.addr, reg, [0, 0, ticks & 0xFF, ticks >> 8])
 
     def close(self) -> None:
         try:
@@ -131,9 +153,10 @@ class NamedServo:
 
 
 class ServoBus:
-    def __init__(self, hw_cfg: dict[str, Any], sim: bool = False):
+    def __init__(self, hw_cfg: dict[str, Any], sim: bool = False, reserved: dict[str, set[int]] | None = None):
         self.cfg = hw_cfg
         self.sim = sim
+        self.reserved = {k: set(v) for k, v in (reserved or {}).items()}   # controller -> channels owned by pumps
         self._ctrl: dict[str, ServoController] = {}
         self.errors: dict[str, str] = {}
         self.servos = {n: NamedServo(self, n, dict(s)) for n, s in (hw_cfg.get("servos") or {}).items()}
@@ -168,9 +191,23 @@ class ServoBus:
         c = self.controller(kind)
         if not 0 <= int(channel) < c.channels:
             raise ValueError(f"{kind} has channels 0-{c.channels - 1}")
+        if int(channel) in self.reserved.get(kind, ()):
+            raise ValueError(f"{kind} channel {int(channel)} drives a pump (pca:{int(channel)}) - not a servo channel")
         if us is not None and not 400 <= float(us) <= 2600:
             raise ValueError("pulse must be 400-2600 us")
         c.set_us(int(channel), us)
+
+    def pwm_off(self) -> None:
+        """Hard-off every pump-owned channel on controllers that are already open (e-stop path; never raises)."""
+        for kind, chans in self.reserved.items():
+            c = self._ctrl.get(kind)
+            if c is None:
+                continue
+            for ch in sorted(chans):
+                try:
+                    c.set_duty(ch, 0.0)
+                except Exception as exc:
+                    log.warning("%s ch%s off: %s", kind, ch, exc)
 
     def status(self) -> dict[str, Any]:
         return {"servos": {n: {"controller": s.spec.get("controller"), "channel": s.spec.get("channel"),

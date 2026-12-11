@@ -11,16 +11,21 @@ from cocktail.machine import Machine
 from cocktail.pumps import PumpController, PumpJob, PumpSpeed, split_stages
 
 
+LEGACY_OUTS = {1: "mcp:0", 2: "mcp:1", 3: "mcp:2", 4: "mcp:3", 5: "fan:0", 6: "fan:1", 7: "fan:2", 8: "fan:3"}
+
+
 def make(tmp_path, speed=40.0, db=None):
+    """The v25.1 layout (big pumps on the MCP23017, small ones on Octopus fan ports) - the fan: code path."""
     cfg = load_config()
+    for p in cfg["pumps"]:
+        p["out"] = LEGACY_OUTS[int(p["id"])]
     cfg["machine"].update(simulation=True, sim_speed=speed, glass_settle_s=0.5)
     return Machine(cfg, load_recipes(profile="classic"), Store(str(db or tmp_path / "c.db")))
 
 
-def test_pump_output_mapping_v251():
+def test_pump_output_mapping_v252():
     outs = {int(p["id"]): p["out"] for p in load_config()["pumps"]}
-    assert outs == {1: "mcp:0", 2: "mcp:1", 3: "mcp:2", 4: "mcp:3",
-                    5: "fan:0", 6: "fan:1", 7: "fan:2", 8: "fan:3"}
+    assert outs == {i: f"pca:{i - 1}" for i in range(1, 9)}
 
 
 def test_split_stages():
@@ -114,10 +119,10 @@ def test_admin_speed_endpoints(app_client):
     c = app_client
     h = {"X-Admin-Pin": "1234"}
     st = c.get("/api/admin/status", headers=h).json()
-    assert st["pump_speeds"]["5"]["pwm"] is True and st["pump_speeds"]["1"]["pwm"] is False
+    assert all(st["pump_speeds"][str(i)]["pwm"] is True for i in range(1, 9))     # all on pca: outputs
     r = c.post("/api/admin/pumps/5/speed", json={"slow_duty": 150, "fast_duty": 240}, headers=h)
     assert r.status_code == 200 and r.json()["slow_duty"] == 150
-    assert c.post("/api/admin/pumps/1/speed", json={"slow_duty": 150}, headers=h).status_code == 400
+    assert c.post("/api/admin/pumps/99/speed", json={"slow_duty": 150}, headers=h).status_code == 400
     assert c.post("/api/admin/pumps/5/speed", json={"slow_duty": 150}).status_code == 401
     ports = c.get("/api/admin/octopus/ports", headers=h).json()
     assert ports["can_switch"] is True and ports["current"] == "simulated" and isinstance(ports["ports"], list)
@@ -138,6 +143,8 @@ def test_hybrid_uses_real_serial_for_fan_pumps(tmp_path, monkeypatch):
     board = marlin.FakeMarlin(sim_speed=40.0)
     monkeypatch.setattr("cocktail.hw.pyserial_opener", lambda port, baud: board.reopen)
     cfg = load_config()
+    for p in cfg["pumps"]:
+        p["out"] = LEGACY_OUTS[int(p["id"])]
     cfg["machine"].update(simulation=True, sim_speed=40.0)
     hw = build_sim(cfg, real_octopus_port="COM5")
     assert hw.extra["hybrid"] and hw.extra["octopus_port"] == "COM5"

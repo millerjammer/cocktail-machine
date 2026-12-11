@@ -88,16 +88,19 @@ octopus:                        # BTT Octopus V1.1 running Marlin, UART to the P
 
 hardware:
   estop_gpio: null              # optional e-stop NO contact -> GND on a Pi GPIO (BCM); null = Admin/software e-stop only
-  expander:                     # 16-bit I2C I/O expander that drives the ONE 4-channel MOSFET board (big pumps 1-4)
+  expander:                     # OPTIONAL 16-bit I2C I/O expander (no pumps on it since v25.2; POUR button + LED only)
     type: mcp23017              # mcp23017 | pcf8575 | none
     bus: 1
     address: 0x20
     active_high: true           # MOSFET board IN high = pump on
     button_pin: 8               # GPB0 POUR button -> GND (input, pull-up); null = none
     led_pin: 9                  # GPB1 POUR LED (output); null = none
-  servos:
-    spin_arm: {controller: pca9685, channel: 0, park_deg: 112, engage_deg: 90, min_us: 500, max_us: 2500}
-  pca9685: {bus: 1, address: 0x40, freq_hz: 50}
+  servos:                       # PCA9685 channels 0-7 are the pumps (pca:0..pca:7); the servo lives on 15
+    spin_arm: {controller: pca9685, channel: 15, park_deg: 112, engage_deg: 90, min_us: 500, max_us: 2500}
+  # ONE PCA9685 chip/driver is shared by the pumps (pca:N) and the servo. A chip has a single PWM frequency for
+  # all channels: keep 50 Hz while a servo is on it (servos need 50 Hz; MOSFET pump drivers work fine at 50 Hz).
+  # kickstart_ms: full power for this long when a pca: pump starts from off at a duty < 255 (like Marlin's fan kickstart).
+  pca9685: {bus: 1, address: 0x40, freq_hz: 50, kickstart_ms: 150}
   maestro: {port: auto, device: 12}      # Pololu Micro Maestro: USB "Command Port" (ttyACM, first of the pair)
   scale_defaults: {glass_min_g: 8, scale_factor: 420.0}   # 8 g: an empty plastic cup (pads tared with an empty puck on them)
   scales:                       # one HX711 per station is possible; Jim weighs at TWO stations for now
@@ -109,22 +112,24 @@ hardware:
     - {pos: 5, label: C, enabled: false, dout_gpio: 24, sck_gpio: 25}
 
 pumps:
-  # v25.1: 4 BIG pumps on ONE 4-channel MOSFET board via the MCP23017; 4 SMALL pumps straight on the Octopus
-  # PWM fan ports FAN0-FAN3 (jumper each FAN port to the onboard 12 V rail; rail 4 A total, <=2 A per port per BIQU;
-  # the fan ports have flyback protection). out = where the ON signal comes from:
-  #   mcp:<0-15>        expander pin (0-7 = GPA0-7, 8-15 = GPB0-7)        on/off
+  # v25.2: ALL 8 pumps are on the PCA9685 16-channel PWM board (I2C 0x40), one MOSFET board input per channel:
+  # pump N -> channel N-1 (pca:0 ... pca:7). out = where the pump's ON signal comes from:
+  #   pca:<0-15>        PCA9685 channel (steady ON/OFF, or 50 Hz PWM at a 0-255 duty)   PWM speed control (fast -> slow pour)
+  #   mcp:<0-15>        expander pin (0-7 = GPA0-7, 8-15 = GPB0-7)        on/off   (MCP23017 is now optional)
   #   gpio:<bcm>        Pi GPIO directly                                   on/off
   #   fan:<0-5>         Octopus FAN<n> via M106 P<n> S<0-255> / M107 P<n>   PWM speed control (fast -> slow pour)
   #   m42:<pin>         Octopus pin via M42 P<pin> S255/S0 (Marlin pin number) on/off
   # Big pumps seeded at 5.5 ml/s, small at 1.5 ml/s - calibrate in Admin.
-  # PWM pumps (fan:) also carry: fast_duty / slow_duty (0-255, S of M106), min_start_duty (lowest duty the pump
-  # reliably starts/runs at), slow_ml_per_sec (flow at slow_duty) and slow_finish_ml (last ml of each pour at slow).
-  # All of these are editable in Admin -> Pumps and stored in the DB.
-  - {id: 1, out: "mcp:0", ingredient: vodka,           ml_per_sec: 5.50, capacity_ml: 750,  level_ml: 750,  model: big}
-  - {id: 2, out: "mcp:1", ingredient: gin,             ml_per_sec: 5.50, capacity_ml: 750,  level_ml: 750,  model: big}
-  - {id: 3, out: "mcp:2", ingredient: white_rum,       ml_per_sec: 5.50, capacity_ml: 750,  level_ml: 750,  model: big}
-  - {id: 4, out: "mcp:3", ingredient: tequila,         ml_per_sec: 5.50, capacity_ml: 750,  level_ml: 750,  model: big}
-  - {id: 5, out: "fan:0", ingredient: triple_sec,      ml_per_sec: 1.50, capacity_ml: 750,  level_ml: 750,  model: small, fast_duty: 255, slow_duty: 140, min_start_duty: 110, slow_ml_per_sec: 0.75, slow_finish_ml: 2.0}
-  - {id: 6, out: "fan:1", ingredient: lime_juice,      ml_per_sec: 1.50, capacity_ml: 1000, level_ml: 1000, model: small, fast_duty: 255, slow_duty: 140, min_start_duty: 110, slow_ml_per_sec: 0.75, slow_finish_ml: 2.0}
-  - {id: 7, out: "fan:2", ingredient: simple_syrup,    ml_per_sec: 1.20, capacity_ml: 750,  level_ml: 750,  model: small, fast_duty: 255, slow_duty: 170, min_start_duty: 140, slow_ml_per_sec: 0.70, slow_finish_ml: 1.5}
-  - {id: 8, out: "fan:3", ingredient: cranberry_juice, ml_per_sec: 1.50, capacity_ml: 1500, level_ml: 1500, model: small, fast_duty: 255, slow_duty: 140, min_start_duty: 110, slow_ml_per_sec: 0.75, slow_finish_ml: 2.0}
+  # PWM pumps (pca: / fan:) also carry: fast_duty / slow_duty (0-255; fan: = S of M106, pca: = share of the 12-bit PCA
+  # duty, 255 = steady ON), min_start_duty (lowest duty the pump reliably starts/runs at), slow_ml_per_sec (flow at
+  # slow_duty) and slow_finish_ml (last ml of each pour at slow). All editable in Admin -> Pumps (stored in the DB).
+  # The PCA9685 has ONE PWM frequency for all 16 channels (hardware.pca9685.freq_hz = 50 Hz, set by the servo): the
+  # pumps' PWM runs at that same 50 Hz.
+  - {id: 1, out: "pca:0", ingredient: vodka,           ml_per_sec: 5.50, capacity_ml: 750, level_ml: 750, model: big, fast_duty: 255, slow_duty: 170, min_start_duty: 120, slow_ml_per_sec: 2.75, slow_finish_ml: 3.0}
+  - {id: 2, out: "pca:1", ingredient: gin,             ml_per_sec: 5.50, capacity_ml: 750, level_ml: 750, model: big, fast_duty: 255, slow_duty: 170, min_start_duty: 120, slow_ml_per_sec: 2.75, slow_finish_ml: 3.0}
+  - {id: 3, out: "pca:2", ingredient: white_rum,       ml_per_sec: 5.50, capacity_ml: 750, level_ml: 750, model: big, fast_duty: 255, slow_duty: 170, min_start_duty: 120, slow_ml_per_sec: 2.75, slow_finish_ml: 3.0}
+  - {id: 4, out: "pca:3", ingredient: tequila,         ml_per_sec: 5.50, capacity_ml: 750, level_ml: 750, model: big, fast_duty: 255, slow_duty: 170, min_start_duty: 120, slow_ml_per_sec: 2.75, slow_finish_ml: 3.0}
+  - {id: 5, out: "pca:4", ingredient: triple_sec,      ml_per_sec: 1.50, capacity_ml: 750, level_ml: 750, model: small, fast_duty: 255, slow_duty: 140, min_start_duty: 110, slow_ml_per_sec: 0.75, slow_finish_ml: 2.0}
+  - {id: 6, out: "pca:5", ingredient: lime_juice,      ml_per_sec: 1.50, capacity_ml: 1000, level_ml: 1000, model: small, fast_duty: 255, slow_duty: 140, min_start_duty: 110, slow_ml_per_sec: 0.75, slow_finish_ml: 2.0}
+  - {id: 7, out: "pca:6", ingredient: simple_syrup,    ml_per_sec: 1.20, capacity_ml: 750, level_ml: 750, model: small, fast_duty: 255, slow_duty: 170, min_start_duty: 140, slow_ml_per_sec: 0.70, slow_finish_ml: 1.5}
+  - {id: 8, out: "pca:7", ingredient: cranberry_juice, ml_per_sec: 1.50, capacity_ml: 1500, level_ml: 1500, model: small, fast_duty: 255, slow_duty: 140, min_start_duty: 110, slow_ml_per_sec: 0.75, slow_finish_ml: 2.0}

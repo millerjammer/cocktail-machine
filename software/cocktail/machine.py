@@ -604,6 +604,7 @@ class Machine:
             self._estop_handled = True
             self._estop_latched = True
             self.ctrl.stop_all()
+            self.pwm_pumps_off()
             self.mixer.spinning = False
             try:
                 self.hw.octopus.emergency("M410")          # Marlin quick-stop (EMERGENCY_PARSER), then drivers off
@@ -1120,6 +1121,10 @@ class Machine:
 
         threading.Thread(target=run, daemon=True, name=f"maint-{name}").start()
 
+    def pwm_pumps_off(self) -> None:
+        """Emergency path: hard-off every PCA9685 pump channel directly (does not depend on the pump bank's state)."""
+        self.hw.servos.pwm_off()
+
     def fan_ports(self) -> list[int]:
         return sorted(int(o.split(":")[1]) for o in pump_outputs(self.cfg).values() if o.lower().startswith("fan:"))
 
@@ -1129,6 +1134,7 @@ class Machine:
             self.hw.octopus.emergency(f"M106 P{f} S0")
 
     # ------------------------------------------------------- pump speeds (PWM)
+    PWM_KINDS = ("fan", "pca")      # output kinds with a 0-255 duty: Octopus fan ports, PCA9685 channels
     SPEED_KEYS = ("fast_duty", "slow_duty", "min_start_duty", "slow_ml_per_sec", "slow_finish_ml")
     SPEED_DEFAULTS = {"fast_duty": 255, "slow_duty": 140, "min_start_duty": 110, "slow_ml_per_sec": None,
                       "slow_finish_ml": 2.0}
@@ -1138,7 +1144,7 @@ class Machine:
         outs = pump_outputs(self.cfg)
         for pid, spec in outs.items():
             pc = self.pump_cfg.get(pid, {})
-            sp = {"pwm": spec.split(":")[0].strip().lower() == "fan", "out": spec}
+            sp = {"pwm": spec.split(":")[0].strip().lower() in self.PWM_KINDS, "out": spec}
             for k in self.SPEED_KEYS:
                 v = self.store.get_setting(f"pump{pid}_{k}", pc.get(k, self.SPEED_DEFAULTS[k]))
                 sp[k] = v
@@ -1161,7 +1167,7 @@ class Machine:
         if sp is None:
             raise ValueError("no such pump")
         if not sp.get("pwm"):
-            raise ValueError(f"pump {pump_id} is on/off ({sp.get('out')}) - speed control needs an Octopus fan output")
+            raise ValueError(f"pump {pump_id} is on/off ({sp.get('out')}) - speed control needs a PWM output (fan:N or pca:N)")
         new = dict(sp)
         for k, v in kw.items():
             if v is None or k not in self.SPEED_KEYS:
@@ -1515,6 +1521,7 @@ class Machine:
         if on:
             self.inputs.soft_estop = True
             self.ctrl.stop_all()
+            self.pwm_pumps_off()
             self.mixer.stop()
             try:
                 self.hw.octopus.emergency("M410")

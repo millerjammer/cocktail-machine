@@ -36,6 +36,33 @@ def is_raspberry_pi() -> bool:
         return False
 
 
+PUMP_KINDS = ("mcp", "pcf", "exp", "gpio", "fan", "pca", "m42")
+
+
+def check_pump_outputs(cfg: dict[str, Any]) -> None:
+    """Fail early (at load) on a bad pump output spec, or a PCA9685 channel used twice / by pump AND servo."""
+    seen: dict[int, int] = {}
+    for p in cfg.get("pumps") or []:
+        spec = p.get("out")
+        if spec is None:
+            continue
+        kind, _, arg = str(spec).partition(":")
+        kind = kind.strip().lower()
+        if kind not in PUMP_KINDS or not arg.strip().lstrip("-").isdigit():
+            raise ValueError(f"pump {p.get('id')}: bad output {spec!r} (mcp:N | pcf:N | gpio:N | fan:N | pca:N | m42:PIN)")
+        if kind == "pca":
+            ch = int(arg)
+            if not 0 <= ch <= 15:
+                raise ValueError(f"pump {p.get('id')}: {spec!r} - PCA9685 channels are 0-15")
+            if ch in seen:
+                raise ValueError(f"pumps {seen[ch]} and {p.get('id')} both use PCA9685 channel {ch}")
+            seen[ch] = p.get("id")
+    for name, s in ((cfg.get("hardware") or {}).get("servos") or {}).items():
+        if str(s.get("controller", "pca9685")) == "pca9685" and int(s.get("channel", 0)) in seen:
+            raise ValueError(f"servo {name!r} and pump {seen[int(s.get('channel', 0))]} both use PCA9685 "
+                             f"channel {s.get('channel', 0)}")
+
+
 def load_config(path: str | os.PathLike | None = None) -> dict[str, Any]:
     path = pathlib.Path(path or os.environ.get("COCKTAIL_CONFIG") or DEFAULT_CONFIG)
     cfg = _load_yaml(path)
@@ -70,8 +97,9 @@ def load_config(path: str | os.PathLike | None = None) -> dict[str, Any]:
         m["menu_forced"] = True       # an explicit --menu / COCKTAIL_MENU beats the menu last picked in Admin
     hw = cfg.setdefault("hardware", {})
     hw.setdefault("scales", [])
-    hw.setdefault("servos", {"spin_arm": {"controller": "pca9685", "channel": 0, "park_deg": 112, "engage_deg": 90}})
+    hw.setdefault("servos", {"spin_arm": {"controller": "pca9685", "channel": 15, "park_deg": 112, "engage_deg": 90}})
     hw.setdefault("expander", {"type": "mcp23017", "bus": 1, "address": 0x20})
+    check_pump_outputs(cfg)
     cfg.setdefault("wifi", {})
     car = cfg.setdefault("carousel", {})
     for k, v in {"slots": 6, "labels": ["S", "D", "A", "N", "B", "C"], "stations": {"load": 0, "pour": 3, "mix": 4},

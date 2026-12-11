@@ -3,7 +3,7 @@
 > **v25 software update (Dec 2026):** the software and firmware now target the **v25 hardware**: a flat 6-puck
 > turntable (17HS4401, 6:1 GT2) with **spin-mix at station B** (servo arm + 17HE08 wheel, reversing agitation). There is
 > no ice station and no stir spoon (ice goes in by hand), and a **BTT Octopus V1.1 running Marlin** (A4988) drives the
-> steppers over USB from the Pi. Big pumps run through an MCP23017 and one MOSFET board, small pumps on the Octopus PWM fan ports FAN0–FAN3, the servo through a PCA9685 / Maestro,
+> steppers over USB from the Pi. All 8 pumps run through MOSFET boards driven by a PCA9685 16-channel PWM board (channels 0–7, v25.2), the spin-arm servo on PCA9685 channel 15 (or a Maestro),
 > and 2 of up to 6 HX711 scales are on (S + N). The app listens on three ports: guest 8000 (QR), admin 8001, kiosk 8002
 > (iPad). Start with `software/README.md`, `firmware/README.md` and `docs/WIRING.md`. The v2.x text below describes the
 > earlier ice/stir design and its history.

@@ -31,21 +31,24 @@ def test_every_drink_makeable_with_default_bottles():
 
 
 def test_pins_unique_and_safe():
-    """v25: pumps on expander pins (unique, 0-15); HX711 Pi pins unique and clear of I2C (2/3) and the e-stop."""
+    """v25.2: pumps on PCA9685 channels / expander pins (unique, 0-15); HX711 Pi pins unique and clear of I2C (2/3) and the e-stop."""
     from cocktail.hw import pump_outputs
     cfg = load_config()
     outs = pump_outputs(cfg)
     assert len(outs) == 8 and len(set(outs.values())) == 8
     for spec in outs.values():
         kind, _, arg = spec.partition(":")
-        assert kind in ("mcp", "pcf", "gpio", "fan", "m42"), spec
-        if kind in ("mcp", "pcf"):
+        assert kind in ("mcp", "pcf", "gpio", "fan", "pca", "m42"), spec
+        if kind in ("mcp", "pcf", "pca"):
             assert 0 <= int(arg) <= 15
     hw = cfg["hardware"]
     exp = hw["expander"]
     exp_pins = [int(o.split(":")[1]) for o in outs.values() if o.startswith("mcp:")]
     exp_pins += [exp[k] for k in ("button_pin", "led_pin") if exp.get(k) is not None]
     assert len(set(exp_pins)) == len(exp_pins)
+    pca = [int(o.split(":")[1]) for o in outs.values() if o.startswith("pca:")]
+    srv = [s["channel"] for s in hw["servos"].values() if s.get("controller") == "pca9685"]
+    assert len(set(pca + srv)) == len(pca + srv), "PCA9685 channel used twice"
     pi = [2, 3] + ([hw["estop_gpio"]] if hw.get("estop_gpio") is not None else [])
     for sc in hw["scales"]:
         pi += [sc["dout_gpio"], sc["sck_gpio"]]

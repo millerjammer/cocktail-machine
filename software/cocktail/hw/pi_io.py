@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from typing import Any, Callable
 
 from .base import DigitalIn, DigitalOut, Indicator, Inputs, PumpBank
@@ -128,9 +129,11 @@ class ExpanderIn(DigitalIn):
 
 
 def output_writer(spec: str, *, expander=None, active_high: bool = True,
-                  octopus: Callable[[str], Any] | None = None, gpio_factory: Callable[[int, bool], Any] | None = None
+                  octopus: Callable[[str], Any] | None = None, gpio_factory: Callable[[int, bool], Any] | None = None,
+                  pca_factory: Callable[[], Any] | None = None, pca_kickstart_s: float = 0.0
                   ) -> Callable[[bool], None]:
-    """Turn an output spec ("mcp:3", "pcf:3", "gpio:17", "fan:2", "m42:<pin>") into an on/off callable."""
+    """Turn an output spec ("mcp:3", "pcf:3", "gpio:17", "fan:2", "pca:4", "m42:<pin>") into an on/off callable.
+    "fan:" (Octopus) and "pca:" (PCA9685 channel on the shared I2C PWM chip) callables also take a 0-255 level."""
     kind, _, arg = str(spec).partition(":")
     kind = kind.strip().lower()
     if kind in ("mcp", "pcf", "exp"):
@@ -153,12 +156,34 @@ def output_writer(spec: str, *, expander=None, active_high: bool = True,
             octopus(f"M106 P{p} S{duty}" if duty > 0 else f"M107 P{p}")
         fan.pwm = True                     # type: ignore[attr-defined]   # accepts a 0-255 level
         return fan
+    if kind == "pca":
+        ch = int(arg)
+        if not 0 <= ch <= 15:
+            raise ValueError(f"{spec}: PCA9685 channels are 0-15")
+        if pca_factory is None:
+            raise RuntimeError(f"{spec}: PCA9685 not available")
+        chip = pca_factory()                   # the ONE shared PCA9685 (same object the servo uses)
+        running = {"on": False}
+
+        def pca(on: bool, level: int | None = None) -> None:
+            duty = (255 if level is None else max(0, min(255, int(level)))) if on else 0
+            if duty <= 0:
+                chip.set_duty(ch, 0.0)         # steady OFF
+                running["on"] = False
+                return
+            if pca_kickstart_s > 0 and not running["on"] and duty < 255:
+                chip.set_duty(ch, 1.0)         # short full-power kick so a slow duty still starts the motor
+                time.sleep(pca_kickstart_s)
+            chip.set_duty(ch, duty / 255.0)    # 255 = steady ON (no switching)
+            running["on"] = True
+        pca.pwm = True                         # type: ignore[attr-defined]   # accepts a 0-255 level
+        return pca
     if kind == "m42":
         if octopus is None:
             raise RuntimeError(f"{spec}: Octopus not available")
         # I = ignore Marlin's pin protection (the heater outputs are "protected" pins even with no hotend)
         return lambda on: octopus(f"M42 P{arg} S{255 if on else 0} I")
-    raise ValueError(f"bad pump output spec {spec!r} (mcp:N | gpio:N | fan:N | m42:PIN)")
+    raise ValueError(f"bad pump output spec {spec!r} (mcp:N | pcf:N | gpio:N | fan:N | pca:N | m42:PIN)")
 
 
 class OutputPumpBank(PumpBank):

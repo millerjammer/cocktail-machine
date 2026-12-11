@@ -3,7 +3,8 @@
 * Raspberry Pi: app, I2C 16-bit expander -> 2 four-channel MOSFET boards (8 pumps), HX711 load cells (one per
   weighed station), optional e-stop sense.
 * BTT Octopus V1.1 (Marlin, USB serial G-code): turntable stepper (X) and spin-mix wheel stepper (Y).
-* PCA9685 (I2C) and/or Pololu Micro Maestro (USB): servos (spin-arm park/engage).
+* PCA9685 (I2C) and/or Pololu Micro Maestro (USB): servos (spin-arm park/engage). The PCA9685 also drives the
+  pumps whose output is "pca:N" (MOSFET boards on channels 0-7); servo and pumps share ONE chip object / one PWM freq.
 Every part has a simulated twin, and the sim drives a simulated Marlin through the same serial driver.
 """
 from __future__ import annotations
@@ -30,6 +31,11 @@ def pump_outputs(cfg: dict) -> dict[int, str]:
             spec = f"gpio:{p['gpio']}" if "gpio" in p else f"mcp:{int(p['id']) - 1}"
         out[int(p["id"])] = str(spec)
     return out
+
+
+def pca_channels(cfg: dict) -> set[int]:
+    """PCA9685 channels owned by pumps ("pca:N" outputs)."""
+    return {int(o.split(":")[1]) for o in pump_outputs(cfg).values() if o.strip().lower().startswith("pca:")}
 
 
 @dataclass
@@ -132,7 +138,7 @@ def build_sim(cfg: dict, real_octopus_port: str | None = None) -> Hardware:
             factory(pos)
     return Hardware(pumps=pumps, inputs=SimInputs(), scales=scales, scale_factory=factory,
                     indicator=SimIndicator(), octopus=octopus,
-                    servos=ServoBus(cfg["hardware"], sim=True), world=world, fake_marlin=fake,
+                    servos=ServoBus(cfg["hardware"], sim=True, reserved={"pca9685": pca_channels(cfg)}), world=world, fake_marlin=fake,
                     extra={"sim_capable": True, "hybrid": bool(real_octopus_port),
                                                                "octopus_port": real_octopus_port or "simulated"})
 
@@ -142,10 +148,13 @@ def build_pi(cfg: dict) -> Hardware:
     hw = cfg["hardware"]
     ecfg = hw.get("expander") or {}
     expander = None
+    needs_exp = any(o.split(":")[0].strip().lower() in ("mcp", "pcf", "exp") for o in pump_outputs(cfg).values())
     try:
         expander = make_expander(ecfg)
-    except Exception as exc:
-        log.error("I/O expander not responding (%s) - pumps on it are disabled", exc)
+    except Exception as exc:                  # the expander is optional now that the pumps are on the PCA9685
+        (log.error if needs_exp else log.warning)("I/O expander not responding (%s) - outputs on it are disabled", exc)
+    servos = ServoBus(hw, sim=False, reserved={"pca9685": pca_channels(cfg)})
+    pca_kick = float((hw.get("pca9685") or {}).get("kickstart_ms", 150)) / 1000.0
     o = cfg.get("octopus") or {}
     octopus = octopus_client(cfg, pyserial_opener(str(o.get("port", "auto")), int(o.get("baud", 250000))))
 
@@ -161,7 +170,8 @@ def build_pi(cfg: dict) -> Hardware:
     for pid, spec in outs.items():
         try:
             writers[pid] = output_writer(spec, expander=expander, active_high=bool(ecfg.get("active_high", True)),
-                                         octopus=oct_cmd, gpio_factory=gpio_factory)
+                                         octopus=oct_cmd, gpio_factory=gpio_factory,
+                                         pca_factory=lambda: servos.controller("pca9685"), pca_kickstart_s=pca_kick)
         except Exception as exc:
             log.error("pump %s output %s unavailable: %s", pid, spec, exc)
 
@@ -200,7 +210,7 @@ def build_pi(cfg: dict) -> Hardware:
             factory(pos)
     return Hardware(pumps=OutputPumpBank(outs, writers), inputs=PiInputs(hw.get("estop_gpio"), button),
                     scales=scales, scale_factory=factory, indicator=LedIndicator(led), octopus=octopus,
-                    servos=ServoBus(hw, sim=False), extra={"expander": expander})
+                    servos=servos, extra={"expander": expander})
 
 
 def build_hardware(cfg: dict) -> Hardware:

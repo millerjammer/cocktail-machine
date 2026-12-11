@@ -21,7 +21,7 @@ cocktail/
   hw/marlin.py    MarlinSerial: line numbers + checksums, ok/Resend/busy handling, timeouts, M400/M114/M119, emergency
                   M410/M112 bypass, reconnect.  FakeMarlin: a timed, fault-injectable Marlin twin for the simulator/tests
   hw/servo.py     PCA9685 + Pololu Micro Maestro (compact protocol) + sim, behind one ServoBus / NamedServo interface
-  hw/pi_io.py     MCP23017 / PCF8575 expanders, pump outputs "mcp:N" | "pcf:N" | "gpio:N" | "fan:N" (M106) | "m42:PIN"
+  hw/pi_io.py     MCP23017 / PCF8575 expanders, pump outputs "pca:N" (PCA9685 ch, PWM) | "mcp:N" | "pcf:N" | "gpio:N" | "fan:N" (M106) | "m42:PIN"
   hw/hx711.py     HX711 reader (Pi 4 / Pi 5)
   hw/sim.py       simulation twin: table angle from FakeMarlin, pucks, glass weights, pump flow, scales, spin arm
   simapi.py       /api/sim/* (admin port only)
@@ -151,7 +151,8 @@ Works on a phone and an iPad. Settings persist in the DB (`settings` table) and 
 * **By weight** whenever the pour stop (N) has an enabled scale: one pump at a time, heaviest liquid first (syrups `density: 1.25`),
   stopping early by `weight_lead_s` × flow for what's still in the tube. An empty bottle (no weight gain for 4 s) aborts with
   "no flow". **Timed** (ml ÷ ml/s, pumps in parallel) when N has no scale, or set `machine.pour_mode: timed`.
-* **Speed-controlled small pumps (v25.1):** pumps 5–8 are on Octopus FAN0–FAN3 (`out: "fan:N"`, PWM). Each has **fast duty**,
+* **Speed-controlled pumps (v25.2):** all 8 pumps are on PCA9685 channels 0–7 (`out: "pca:N"`, 50 Hz PWM, shared chip with the servo on
+  ch 15; `fan:N` Octopus fan ports work the same way). Each has **fast duty**,
   **slow duty**, **min start duty** (1–255, M106 S values), **slow ml/s** and **finish slow for last N ml**, seeded in
   `config.yaml` and overridden in Admin (stored in the DB). A pour runs at fast duty for the bulk and slow duty for the last
   N ml; a dose ≤ N ml is all slow. By weight: switch to slow when the scale reaches target − N ml. Big pumps 1–4 are on/off.

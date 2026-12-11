@@ -10,19 +10,17 @@
 flowchart LR
   PSU["12 V (or 24 V) brick"] --> ES{{"E-STOP NC<br/>(optional, recommended)"}}
   ES --> MP["Octopus MOTOR_POWER"] --> OCT["BTT Octopus V1.1<br/>Marlin · A4988 ×2"]
-  ES --> PR["Pump rail + fuse"] --> MOS1["MOSFET board #1<br/>pumps 1-4 (big)"]
-  OCT -- "FAN0-FAN3 (PWM, 12 V rail jumper)" --> SMALL["pumps 5-8 (small)"]
+  ES --> PR["Pump rail + fuse"] --> MOS1["MOSFET boards<br/>pumps 1-8 (v25.2)"]
   PSU --> BUCK5["12→5 V 5 A buck"] --> PI["Raspberry Pi 4/5"]
   PSU --> BUCK6["12→6 V buck"] --> SV["spin-arm servo V+"]
   PI -- "UART: TFT header PA9/PA10" --> OCT
   OCT -- "MOTOR0 = X" --> TT["17HS4401 turntable<br/>20T→120T GT2 (6:1)"]
   OCT -- "MOTOR1 = Y" --> SPIN["17HE08 pancake<br/>spin-mix wheel at B"]
   HALL["hall sensor<br/>(magnet under puck 1 ring)"] -- "X-STOP PG6" --> OCT
-  PI -- "I2C-1 (GPIO2/3)" --> MCP["MCP23017 @0x20"] & PCA["PCA9685 @0x40"]
-  MCP -- "GPA0-3" --> MOS1
-  MCP -- "GPA4-7" --> MOS2
+  PI -- "I2C-1 (GPIO2/3)" --> MCP["MCP23017 @0x20 (optional)"] & PCA["PCA9685 @0x40"]
+  PCA -- "ch 0-7 (50 Hz PWM / on-off)" --> MOS1
   MCP -- "GPB0 in / GPB1 out" --- BTN["POUR button + LED"]
-  PCA -- "ch 0" --> SV
+  PCA -- "ch 15" --> SV
   PI -- "GPIO 5/6" --> HXS["HX711 · S (load/pickup)"]
   PI -- "GPIO 20/21" --> HXN["HX711 · N (pour)"]
   PI -. "GPIO 12/13 · 16/19 · 22/23 · 24/25 (spares)" .-> HXX["HX711 · D, A, B, C<br/>(not fitted)"]
@@ -51,7 +49,7 @@ flowchart LR
 | J26 (Pi header) 5V / GND | – | Pi pin 2/4 (5 V) / pin 6/14 (GND) | powers the Pi |
 | USB-C | – | (optional) Pi USB | `/dev/serial/by-id/usb-*Marlin*` / `*STM32*` |
 | MOTOR_POWER | – | 12/24 V after the e-stop | 2-pin, observe polarity |
-| FAN0-3 (**small pumps 5-8**, v25.1) | PA8 · PE5 · PD12 · PD13 | `out: "fan:0"`…`"fan:3"` | PWM speed control via `M106 P<n> S<0-255>`; jumper each FAN port to the onboard 12 V rail (4 A total, ≤2 A per port per BIQU); flyback protection on board |
+| FAN0-3 (free since v25.2; was small pumps 5-8) | PA8 · PE5 · PD12 · PD13 | `out: "fan:0"`…`"fan:3"` (optional) | PWM speed control via `M106 P<n> S<0-255>`; jumper each FAN port to the onboard 12 V rail (4 A total, ≤2 A per port per BIQU); flyback protection on board |
 | HE0-3 / BED (optional pumps) | PA2(2) · PA3(3) · PB10(26) · PB11(27) · PA1(1) | `out: "m42:PIN"` | big MOSFETs. Marlin pin number in brackets |
 
 Motor wiring: 17HS4401 / 17HE08 coils are normally black+green (A) and red+blue (B). If the motor only buzzes, swap one pair
@@ -76,17 +74,34 @@ within a coil. **Direction check:** `G91 G1 X10 F600` must turn the table **CCW 
 Enabling more scales is a config/admin change: wire the HX711 to the pins in the table, then tick it in **Admin → Load cells**
 (stored in the DB) or set `enabled: true` in `hardware.scales`. Tare and calibrate each cell with a known weight.
 
-## MCP23017 (I2C 0x20: A0/A1/A2 → GND, RESET → 3.3 V) → MOSFET board
+## PCA9685 (I2C 0x40) → pump MOSFET boards (v25.2) and the spin-arm servo
+| PCA9685 channel | Function | Connects to |
+|---|---|---|
+| ch 0 | Pump 1 (vodka) | MOSFET input for pump 1 (config `out: "pca:0"`) |
+| ch 1 | Pump 2 (gin) | MOSFET input for pump 2 (`pca:1`) |
+| ch 2 | Pump 3 (white rum) | MOSFET input for pump 3 (`pca:2`) |
+| ch 3 | Pump 4 (tequila) | MOSFET input for pump 4 (`pca:3`) |
+| ch 4 | Pump 5 (triple sec) | MOSFET input for pump 5 (`pca:4`) |
+| ch 5 | Pump 6 (lime juice) | MOSFET input for pump 6 (`pca:5`) |
+| ch 6 | Pump 7 (simple syrup) | MOSFET input for pump 7 (`pca:6`) |
+| ch 7 | Pump 8 (cranberry juice) | MOSFET input for pump 8 (`pca:7`) |
+| ch 8-14 | spare | |
+| ch 15 | **spin-arm servo** (signal / V+ / GND) | servo (see below) |
+
+* Each pump channel's PWM pin goes to the MOSFET board's IN (the board's own GND to the PCA9685 GND). The V+ terminal powers
+  only the servo (6 V buck); the pump supply is separate. Leave **OE unconnected** (or tie it to GND) so the outputs are enabled.
+* A pump is driven fully ON (steady) at duty 255 and fully OFF (steady) at 0. In between (the slow finish of each pour,
+  Admin duty test) it is PWM'd. **The PCA9685 has ONE PWM frequency for all 16 channels: 50 Hz**
+  (`hardware.pca9685.freq_hz`), set by the servo. MOSFET boards drive motor pumps fine at 50 Hz. The software opens the
+  chip once and shares it between the pumps and the servo, and refuses servo test commands on a pump channel.
+* A pump that starts from off at a duty below 255 gets `hardware.pca9685.kickstart_ms` (150 ms) of full power first.
+* All pump channels are forced OFF at start-up, on e-stop, on shutdown and by `scripts/all_off.py` (systemd ExecStopPost).
+  If the PCA9685 is unreachable, the pumps are reported unavailable and never switched on.
+
+## MCP23017 (OPTIONAL since v25.2; I2C 0x20: A0/A1/A2 → GND, RESET → 3.3 V)
 | MCP pin | Dir | Function | Connects to |
 |---|---|---|---|
-| GPA0 | out | Pump 1 (big) | MOSFET board #1 IN1 |
-| GPA1 | out | Pump 2 (big) | MOSFET board #1 IN2 |
-| GPA2 | out | Pump 3 (big) | MOSFET board #1 IN3 |
-| GPA3 | out | Pump 4 (big) | MOSFET board #1 IN4 |
-| GPA4 | – | spare (v25.1: small pump 5 moved to the Octopus) | |
-| GPA5 | – | spare (v25.1: small pump 6 moved to the Octopus) | |
-| GPA6 | – | spare (v25.1: small pump 7 moved to the Octopus) | |
-| GPA7 | – | spare (v25.1: small pump 8 moved to the Octopus) | |
+| GPA0-7 | out | free; use for pumps with `out: "mcp:N"` if wanted | MOSFET board IN |
 | GPB0 | in (pull-up) | POUR button | NO → GND |
 | GPB1 | out | POUR button LED | via a spare MOSFET channel or a 1 k resistor for a small LED |
 | GPB2-7 | – | spare | |
@@ -98,13 +113,13 @@ Enabling more scales is a config/admin change: wire the HX711 to the pins in the
   MCP23017 at 5 V *only if* you also level-shift SDA/SCL, or use an opto board with 3.3 V-compatible inputs.
 * Pump + goes to the board's OUT+, pump − to OUT−. Put a 1N5819 across each pump (stripe to +) unless the board has one.
 
-## Spin-arm servo (PCA9685 ch 0 by default)
+## Spin-arm servo (PCA9685 ch 15 by default)
 | PCA9685 | Connects to |
 |---|---|
 | VCC | Pi 3V3 (logic) |
 | V+ (terminal) | 6 V buck (servo power), **not** the Pi's 5 V |
 | GND | star ground |
-| ch 0 PWM/V+/GND | spin-arm servo (signal / red / brown) |
+| ch 15 PWM/V+/GND | spin-arm servo (signal / red / brown) |
 
 Defaults: park 112°, engage 90°, 500-2500 µs. Set the real angles with the slider in **Admin → Spin-mix** (Save as PARK /
 ENGAGE). The table won't turn unless the arm is parked. **Pololu Micro Maestro alternative:** set
@@ -118,7 +133,7 @@ ENGAGE). The table won't turn unless the arm is parked. **Pololu Micro Maestro a
 | Black | E− |
 | White | A− |
 | Green | A+ |
-### Small pumps 5-8 on Octopus FAN0-FAN3 (v25.1)
+### OPTIONAL: small pumps on Octopus FAN0-FAN3 (how v25.1 had pumps 5-8; v25.2 uses pca:4-7 instead)
 | Pump | Ingredient | Octopus port | STM32 pin | App command |
 |---|---|---|---|---|
 | 5 | triple sec | FAN0 | PA8 | `M106 P0 S<duty>` / `M107 P0` |

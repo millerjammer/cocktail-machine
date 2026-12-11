@@ -2,6 +2,7 @@
 """v25: force every actuator off. Run by systemd ExecStopPost (the app has exited, so the ports are free) and safe
 to run by hand:
   * I2C expander (MCP23017 / PCF8575): every pump output to its OFF level
+  * PCA9685 pump channels ("pca:N"): steady OFF (only those channels - the servo channel is left alone)
   * Pi GPIO pump outputs (if any "gpio:N" pumps are configured): low
   * Octopus (Marlin over USB): M410 quick-stop, fan/M42 pump outputs off, M18 steppers off
 """
@@ -44,6 +45,18 @@ try:                                                   # 1. expander outputs
         print(f"expander pump outputs off ({len(pins)})")
 except Exception as exc:  # never fail the stop sequence
     print(f"all_off (expander): {exc}")
+
+pc = [int(o.split(":")[1]) for o in outs.values() if o.startswith("pca:")]
+if pc:                                                 # 1b. PCA9685 pump channels: LEDn_OFF_H full-off bit
+    try:
+        from smbus2 import SMBus
+        p9 = hw.get("pca9685") or {}
+        with SMBus(int(p9.get("bus", 1))) as bus:
+            for ch in pc:
+                bus.write_i2c_block_data(int(p9.get("address", 0x40)), 0x06 + 4 * ch, [0, 0, 0, 0x10])
+        print(f"PCA9685 pump outputs off ({len(pc)})")
+    except Exception as exc:
+        print(f"all_off (pca9685): {exc}")
 
 gp = [int(o.split(":")[1]) for o in outs.values() if o.startswith("gpio:")]
 if gp:
