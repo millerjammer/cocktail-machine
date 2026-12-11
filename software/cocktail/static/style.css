@@ -129,3 +129,23 @@ body.theme-xmas .sheet{background:linear-gradient(180deg,#1b2a22,#141c18);border
 .waitbar.busy{border-color:#e9c46a77;background:#e9c46a14}
 .tag.quick{background:#3ddc9722;color:var(--ok)}
 [hidden]{display:none!important}
+/* v25: 6 pucks, station badges, admin calibration layout */
+.tt .slot i{font-style:normal;font-size:16px}
+.tt .lbl.st{color:var(--text)}
+.pucks{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.pucks span{padding:4px 9px;border-radius:999px;border:1px solid var(--line);font-size:12px;background:#ffffff08}
+.pucks span.full{border-color:var(--gold);background:#e9c46a22}.pucks span.ready{border-color:var(--ok);background:#3ddc9722}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}.kv b{font-weight:600}
+.field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.field input,.field select{min-width:0}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin:8px 0}
+.console{background:#000a;border:1px solid var(--line);border-radius:12px;padding:10px;font:12px/1.4 ui-monospace,Menlo,monospace;height:180px;overflow:auto;white-space:pre-wrap}
+.estop{position:sticky;top:0;z-index:20;display:flex;gap:10px;justify-content:space-between;align-items:center;padding:10px 0;background:linear-gradient(var(--bg) 70%,transparent)}
+.btn.huge{font-size:18px;padding:14px 22px}
+.nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px;-webkit-overflow-scrolling:touch}
+.nav a{white-space:nowrap;padding:7px 12px;border-radius:999px;border:1px solid var(--line);color:var(--muted);text-decoration:none;font-size:13px}
+.bad{color:var(--bad)}.good{color:var(--ok)}
+input[type=range]{width:100%}
+.sbtn,.btn{min-height:40px}
+@media (max-width:600px){ .wrap{padding:10px 10px 80px} th,td{padding:6px 3px;font-size:13px} .num{width:70px} }

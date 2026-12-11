@@ -16,7 +16,7 @@
       <span class="pill" id="state"><span class="dot"></span>…</span>
     </div>
   </header>
-  <nav class="simnav"><a href="/" target="_blank">📱 Guest page</a><a href="/kiosk" target="_blank">🖥 Kiosk</a><a href="/admin" target="_blank">🔧 Admin</a><span class="muted small" id="url"></span></nav>
+  <nav class="simnav"><a id="lguest" href="/" target="_blank">📱 Guest page</a><a id="lkiosk" href="/kiosk" target="_blank">🖥 Kiosk (iPad)</a><a id="ladmin" href="/admin" target="_blank">🔧 Admin</a><span class="muted small" id="url"></span></nav>
 
   <div class="simgrid">
     <section class="panel stage">
@@ -28,12 +28,10 @@
       <div class="panel">
         <h2>Simulate</h2>
         <div class="btns">
-          <button class="sbtn" data-a="place_glass">🥃 Place glass at front</button>
+          <button class="sbtn" data-a="place_glass">🥃 Place glass at S (front)</button>
           <button class="sbtn" data-a="remove_glass">✋ Take glass from pickup</button>
           <button class="sbtn" data-a="random_orders" data-v="5">➕ 5 random orders</button>
-          <button class="sbtn" data-a="ice_jam" data-v="2">🧊 Ice jam (clears)</button>
-          <button class="sbtn" data-a="ice_jam" data-v="99">🧊 Ice jam (stuck)</button>
-          <button class="sbtn" data-a="refill_ice">🧊 Refill hopper</button>
+          <button class="sbtn" data-a="octopus_unplug">🔌 Unplug Octopus USB</button>
           <span class="row-gap"><select id="pumpsel"></select><button class="sbtn" id="empty">🍾 Empty bottle</button></span>
           <button class="sbtn" data-a="refill_bottles">🍾 Refill all bottles</button>
           <button class="sbtn" data-a="home">🏠 Home</button>
@@ -47,8 +45,12 @@
         <div class="bottles" id="bottles"></div>
       </div>
       <div class="panel two">
-        <div><h2>Ice hopper</h2><div class="hopper"><i id="hopfill"></i><b id="hoptxt"></b></div><div class="small muted" id="iceinfo"></div></div>
-        <div><h2>Stir</h2><div class="spoonbox"><div class="rod" id="rod"></div></div><div class="small muted" id="stirinfo"></div></div>
+        <div><h2>Spin-mix (B)</h2><div class="small" id="mixinfo"></div></div>
+        <div><h2>Load cells</h2><div class="small" id="scaleinfo"></div></div>
+      </div>
+      <div class="panel">
+        <h2>Octopus <span class="muted small" id="octosum"></span></h2>
+        <div class="small muted" id="octolog" style="font-family:ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>
       </div>
     </section>
 

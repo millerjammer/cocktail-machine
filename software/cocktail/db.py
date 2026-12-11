@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS orders (
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, id);
 CREATE TABLE IF NOT EXISTS pumps (
     id INTEGER PRIMARY KEY,
-    gpio INTEGER NOT NULL,
+    gpio INTEGER NOT NULL DEFAULT 0,   -- v22 pin; v25 outputs come from config pumps[].out
     ingredient TEXT,
     ml_per_sec REAL NOT NULL DEFAULT 1.5,
     capacity_ml REAL NOT NULL DEFAULT 750,
@@ -111,7 +111,7 @@ class Store:
             for p in pumps:
                 self.conn.execute(
                     "INSERT INTO pumps(id,gpio,ingredient,ml_per_sec,capacity_ml,level_ml,enabled) VALUES(?,?,?,?,?,?,?)",
-                    (int(p["id"]), int(p["gpio"]), p.get("ingredient"), float(p.get("ml_per_sec", 1.5)),
+                    (int(p["id"]), int(p.get("gpio", 0) or 0), p.get("ingredient"), float(p.get("ml_per_sec", 1.5)),
                      float(p.get("capacity_ml", 750)), float(p.get("level_ml", p.get("capacity_ml", 750))),
                      1 if p.get("enabled", True) else 0),
                 )

@@ -31,31 +31,39 @@ def test_every_drink_makeable_with_default_bottles():
 
 
 def test_pins_unique_and_safe():
+    """v25: pumps on expander pins (unique, 0-15); HX711 Pi pins unique and clear of I2C (2/3) and the e-stop."""
+    from cocktail.hw import pump_outputs
     cfg = load_config()
-    pins = [p["gpio"] for p in cfg["pumps"]]
+    outs = pump_outputs(cfg)
+    assert len(outs) == 8 and len(set(outs.values())) == 8
+    for spec in outs.values():
+        kind, _, arg = spec.partition(":")
+        assert kind in ("mcp", "pcf", "gpio", "fan", "m42"), spec
+        if kind in ("mcp", "pcf"):
+            assert 0 <= int(arg) <= 15
     hw = cfg["hardware"]
-    others = [hw["estop_gpio"], hw["stepper_enable_gpio"], hw["servo_gpio"],
-              hw["scale"]["dout_gpio"], hw["scale"]["sck_gpio"],
-              hw["ice_scale"]["dout_gpio"], hw["ice_scale"]["sck_gpio"], 2, 3]  # 2/3 = I2C to the MCP23017
-    for ax in ("turntable", "stir_z"):
-        others += [hw[ax]["step_gpio"], hw[ax]["dir_gpio"], hw[ax]["home_gpio"]]
-    allp = pins + others
-    assert len(set(allp)) == len(allp), sorted(allp)
-    # BCM 0-8 default to pull-UP at boot -> a MOSFET or STEP line there could twitch at power-up
-    assert all(p > 8 for p in pins)
-    assert all(hw[ax]["step_gpio"] > 8 for ax in ("turntable", "stir_z"))
-    # ...which is exactly what we want for the active-low stepper ENABLE: drivers stay OFF until we drive it
-    assert hw["stepper_enable_gpio"] <= 8
-    mcp = list(hw["mcp23017"]["pins"].values())
-    assert len(set(mcp)) == len(mcp) and all(0 <= p <= 15 for p in mcp)
+    exp = hw["expander"]
+    exp_pins = [int(o.split(":")[1]) for o in outs.values() if o.startswith("mcp:")]
+    exp_pins += [exp[k] for k in ("button_pin", "led_pin") if exp.get(k) is not None]
+    assert len(set(exp_pins)) == len(exp_pins)
+    pi = [2, 3] + ([hw["estop_gpio"]] if hw.get("estop_gpio") is not None else [])
+    for sc in hw["scales"]:
+        pi += [sc["dout_gpio"], sc["sck_gpio"]]
+    assert len(set(pi)) == len(pi), sorted(pi)
+    assert {s["pos"] for s in hw["scales"]} == set(range(6))
 
 
 def test_recipe_v2_fields():
     for d in load_recipes()["drinks"]:
-        assert d["method"] in ("build", "stir")
+        assert d["method"] in ("build", "mix")
         assert 0 <= d["ice_g"] <= 400
-        if d["method"] == "stir":
-            assert 3 <= d["stir_s"] <= 30
+        if d["method"] == "mix":
+            assert 3 <= d["mix_s"] <= 30
+    # v22 recipes still load: "stir" -> spin-mix, stir_s -> mix_s
+    old = {"ingredients": {"a": {}}, "drinks": [{"id": "x", "name": "X", "ingredients": {"a": 10},
+                                                "method": "stir", "stir_s": 8}]}
+    validate_recipes(old)
+    assert old["drinks"][0]["method"] == "mix" and old["drinks"][0]["mix_s"] == 8
     with pytest.raises(ValueError):
         validate_recipes({"ingredients": {"a": {}}, "drinks": [
             {"id": "x", "name": "X", "ingredients": {"a": 10}, "method": "shake"}]})

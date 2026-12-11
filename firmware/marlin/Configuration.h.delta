@@ -1,0 +1,94 @@
+// =====================================================================================================
+// Cocktail machine v25 - Marlin Configuration.h DELTAS
+// Base: Marlin 2.1.2.x (or bugfix-2.1.x) stock Configuration.h. Change ONLY these lines; everything else stays stock.
+// "-" = comment the stock line out / disable it,  "+" = set exactly this.
+// Units: X = TURNTABLE DEGREES (1 unit = 1 deg of the table), Y = SPIN-WHEEL DEGREES. F is units/min.
+// The Pi app re-sends M92 / M203 / M201 / M204 / M211 S0 / M84 S0 on every connect, so these are
+// only the power-on defaults (handy for a bare-board test from a terminal). The app is the source of truth.
+// =====================================================================================================
+
+// ---- board / serial ------------------------------------------------------------------------------
++ #define MOTHERBOARD BOARD_BTT_OCTOPUS_V1_1
++ #define SERIAL_PORT -1                    // USB-C (native USB CDC) to the Raspberry Pi
++ #define BAUDRATE 250000                   // ignored by USB CDC; must match octopus.baud only if you use a UART
+- //#define SERIAL_PORT_2                    // leave off (TFT port unused)
++ #define CUSTOM_MACHINE_NAME "Cocktail v25"
++ #define MACHINE_UUID "cocktail-v25"
+
+// ---- drivers: A4988 in the sockets, standalone STEP/DIR, microsteps by jumpers (1/16) --------------
++ #define X_DRIVER_TYPE  A4988              // MOTOR0 socket  -> turntable 17HS4401 (6:1 GT2)
++ #define Y_DRIVER_TYPE  A4988              // MOTOR1 socket  -> spin-mix pancake 17HE08 (direct wheel)
++ #define Z_DRIVER_TYPE  A4988              // MOTOR2 socket  -> EMPTY (kept defined so stock sanity checks pass)
+- //#define E0_DRIVER_TYPE A4988             // no extruder
++ #define EXTRUDERS 0
+
+// ---- no heaters, no thermistors ------------------------------------------------------------------
++ #define TEMP_SENSOR_0 0
++ #define TEMP_SENSOR_BED 0
++ #define TEMP_SENSOR_CHAMBER 0
+- //#define PIDTEMP                          // disable (no hotend)
+- //#define PIDTEMPBED                       // disable (no bed)
+- //#define THERMAL_PROTECTION_HOTENDS       // disable (nothing to protect; Marlin errors if left on with no sensor)
+- //#define THERMAL_PROTECTION_BED
+- //#define PREVENT_COLD_EXTRUSION
+- //#define PREVENT_LENGTHY_EXTRUDE
+
+// ---- endstops: hall sensor on X-STOP (PG6) is the turntable home -----------------------------------
++ #define USE_XMIN_PLUG
++ #define USE_YMIN_PLUG                     // nothing connected; Y is never homed (G28 X only)
++ #define USE_ZMIN_PLUG                     // nothing connected
++ #define ENDSTOPPULLUPS                    // A3144 / hall output is open-collector
+// Marlin 2.1.2.2+ / bugfix:
++ #define X_MIN_ENDSTOP_HIT_STATE LOW       // magnet present -> hall pulls the line LOW
+// Marlin 2.1.2.1 and older use instead:
+//   #define X_MIN_ENDSTOP_INVERTING true
++ #define ENDSTOP_INTERRUPTS_FEATURE        // exact trigger point while homing at 15 deg/s
+
+// ---- motion ---------------------------------------------------------------------------------------
+// X: 200 full steps x 16 microsteps x 6 (gear) / 360 deg = 53.3333 steps per table degree
+// Y: 200 x 16 / 360 = 8.8889 steps per wheel degree
++ #define DEFAULT_AXIS_STEPS_PER_UNIT   { 53.3333, 8.8889, 400 }
++ #define DEFAULT_MAX_FEEDRATE          { 90, 2000, 5 }         // deg/s: table 90 (= 4.8 kHz steps), wheel 2000 (333 rpm, 17.8 kHz)
++ #define DEFAULT_MAX_ACCELERATION      { 400, 20000, 100 }     // app lowers X to 120 with M201 X120
++ #define DEFAULT_ACCELERATION          6000                    // per-axis M201 still caps the table at 120 deg/s^2
++ #define DEFAULT_TRAVEL_ACCELERATION   6000                    // G1 without E uses this one
++ #define DEFAULT_RETRACT_ACCELERATION  6000
+// keep Junction Deviation (default). Every move here is single-axis start-stop, so jerk/JD barely matter.
+
+// ---- homing ---------------------------------------------------------------------------------------
++ #define X_HOME_DIR -1                     // home CW (negative) into the hall sensor
++ #define Y_HOME_DIR -1
++ #define Z_HOME_DIR -1
++ #define X_BED_SIZE 360                    // G28 searches up to 1.5 x 360 = 540 deg: always finds the magnet
++ #define Y_BED_SIZE 360
++ #define X_MIN_POS 0
++ #define Y_MIN_POS 0
++ #define X_MAX_POS 360                     // soft endstops are OFF (the table turns forever; app wraps with G92)
++ #define Y_MAX_POS 360
++ #define Z_MAX_POS 10
++ #define HOMING_FEEDRATE_MM_M { (15*60), (15*60), (4*60) }     // table homes at 15 deg/s
++ #define HOMING_BUMP_MM      { 3, 0, 0 }                       // back off 3 deg then re-approach
++ #define HOMING_BUMP_DIVISOR { 4, 2, 4 }                       // second touch at 3.75 deg/s for repeatability
+- //#define MIN_SOFTWARE_ENDSTOPS
+- //#define MAX_SOFTWARE_ENDSTOPS
+- //#define Z_SAFE_HOMING
+- //#define NO_MOTION_BEFORE_HOMING            // the spin wheel (Y) is never homed and must still move
+
+// ---- stepper behaviour --------------------------------------------------------------------------
++ #define INVERT_X_DIR false                // flip if +X turns the table CW seen from above (it must be CCW)
++ #define INVERT_Y_DIR false                // either direction is fine for the wheel
++ #define X_ENABLE_ON 0                     // A4988 /EN is active LOW (stock)
++ #define Y_ENABLE_ON 0
+- //#define DISABLE_X                        // never disable X between moves (holding torque keeps the stop)
+- //#define DISABLE_Y
+
+// ---- host / safety ---------------------------------------------------------------------------------
++ #define HOST_KEEPALIVE_FEATURE            // "busy: processing" during G28 / M400 so the Pi's timeout extends
++ #define DEFAULT_KEEPALIVE_INTERVAL 2
++ #define EEPROM_SETTINGS                   // optional; the app re-sends its values anyway
++ #define EEPROM_CHITCHAT
+- //#define SDSUPPORT                        // optional: keep it only to flash from SD (bootloader does that anyway)
+- no LCD / controller enabled (the Pi + iPad are the UI)
+
+// ---- v25.1: small pumps 5-8 on FAN0-FAN3, addressed by M106 P0..P3 / M107 P0..P3 -----------------------
++ #define NUM_M106_FANS 4                   // FAN0..FAN3 (PA8, PE5, PD12, PD13). FAN4/FAN5 unused.

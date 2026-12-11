@@ -1,150 +1,152 @@
-# Wiring (v2: turntable + ice + stir)
+# Wiring (v25: flat 6-puck turntable, spin-mix at B, Octopus + Pi)
 
-> **12 V SELV only.** Mains stays inside the UL-listed brick. **Common ground** between the 12 V rail, every driver/module
-> logic GND, both HX711s, the MCP23017 and the Pi is mandatory (one star point on the Wago GND bus).
-> Everything here is a *plan*: no part of it has been powered on real hardware yet. Bring it up channel by channel with
-> `firmware/pin_test.py`.
+> **12/24 V SELV only.** Mains stays inside the UL-listed brick(s). **Common ground** is mandatory between the supply, the
+> Octopus, the MOSFET board, the MCP23017, the PCA9685, every HX711 and the Pi. Use one star point on the Wago GND bus.
+> This is a *plan*: none of it has been powered on real hardware yet. Bring it up one channel at a time with
+> `firmware/pin_test.py`. All pins below are the config defaults (`software/config/config.yaml`). Change them there, not in code.
 
 ## Block diagram
 ```mermaid
 flowchart LR
-  PSU["12 V 12.5 A brick<br/>(UL listed)"] --> JACK["Panel DC jack<br/>(box rear)"]
-  JACK --> F1["Fuse 3 A"] --> BUCK["12→5 V 5 A<br/>USB-C buck"] --> PI["Raspberry Pi 4/5<br/>+ screw-terminal HAT"]
-  F1 --> B5["LM2596 → 5.0 V<br/>IR sensors"]
-  F1 --> B6["LM2596 → 6.0 V<br/>servo"]
-  JACK --> ES{{"E-STOP<br/>NC contact"}} --> SW["Switched 12 V<br/>(Wago 221)"]
-  SW --> F2["Fuse 7.5 A"] --> PR["Pump rail +12 V"]
-  SW --> F3["Fuse 5 A"] --> MR["Motion rail +12 V"]
-  PR --> MOS["D4184 x11<br/>pumps 1-8 · pump 9 rinse<br/>stir spin · POUR LED"]
-  MR --> TMC1["TMC2209 #1<br/>turntable NEMA17"]
-  MR --> TMC2["TMC2209 #2<br/>stir Z NEMA17"]
-  MR --> DRV["DRV8871<br/>ice auger JGB37"]
-  PI -- "GPIO17,27,22,23,24,25,16,26" --> MOS
-  PI -- "I2C GPIO2/3" --> MCP["MCP23017 @0x20<br/>(3.3 V)"]
-  MCP -- "GPB0-2" --> MOS
-  MCP -- "GPB3/4 IN1/IN2" --> DRV
-  MCP -- "GPA0-3 inputs" --- IN["POUR button<br/>IR load / ice / stir"]
-  PI -- "STEP 12 · DIR 13" --> TMC1
-  PI -- "STEP 10 · DIR 9" --> TMC2
-  PI -- "EN GPIO4 (shared, active LOW)" --> TMC1 & TMC2
-  HALL["A3144 hall<br/>(home magnet)"] -- "GPIO11" --> PI
-  ZSW["Z top endstop"] -- "GPIO7" --> PI
-  PI -- "GPIO18 PWM" --> SERVO["MG996R<br/>rinse cup"]
-  LC1["5 kg cell · pour pad"] --> HX1["HX711 #1"] -- "DT 20 / SCK 21" --> PI
-  LC2["10 kg cell · ice hopper"] --> HX2["HX711 #2"] -- "DT 5 / SCK 6" --> PI
-  ES -. "NO contact → GPIO19" .-> PI
+  PSU["12 V (or 24 V) brick"] --> ES{{"E-STOP NC<br/>(optional, recommended)"}}
+  ES --> MP["Octopus MOTOR_POWER"] --> OCT["BTT Octopus V1.1<br/>Marlin · A4988 ×2"]
+  ES --> PR["Pump rail + fuse"] --> MOS1["MOSFET board #1<br/>pumps 1-4 (big)"]
+  OCT -- "FAN0-FAN3 (PWM, 12 V rail jumper)" --> SMALL["pumps 5-8 (small)"]
+  PSU --> BUCK5["12→5 V 5 A buck"] --> PI["Raspberry Pi 4/5"]
+  PSU --> BUCK6["12→6 V buck"] --> SV["spin-arm servo V+"]
+  PI -- "UART: TFT header PA9/PA10" --> OCT
+  OCT -- "MOTOR0 = X" --> TT["17HS4401 turntable<br/>20T→120T GT2 (6:1)"]
+  OCT -- "MOTOR1 = Y" --> SPIN["17HE08 pancake<br/>spin-mix wheel at B"]
+  HALL["hall sensor<br/>(magnet under puck 1 ring)"] -- "X-STOP PG6" --> OCT
+  PI -- "I2C-1 (GPIO2/3)" --> MCP["MCP23017 @0x20"] & PCA["PCA9685 @0x40"]
+  MCP -- "GPA0-3" --> MOS1
+  MCP -- "GPA4-7" --> MOS2
+  MCP -- "GPB0 in / GPB1 out" --- BTN["POUR button + LED"]
+  PCA -- "ch 0" --> SV
+  PI -- "GPIO 5/6" --> HXS["HX711 · S (load/pickup)"]
+  PI -- "GPIO 20/21" --> HXN["HX711 · N (pour)"]
+  PI -. "GPIO 12/13 · 16/19 · 22/23 · 24/25 (spares)" .-> HXX["HX711 · D, A, B, C<br/>(not fitted)"]
 ```
-The e-stop's NC contact sits **before** the fuses for both actuator rails, so pressing it removes 12 V from **every pump and
-motor** in hardware (v1 only cut the pumps). The Pi, its buck and the sensor/servo bucks stay powered so the software can
-see the press, log it and show it on every screen. The servo is not on the switched rail, but the software detaches it on
-e-stop and it only moves the light rinse cup. Use 18 AWG through the e-stop: worst case is ~8 A.
 
-## Pin budget
-* **Pi GPIO: 23 of 26 usable pins used.** Free: GPIO8, 14, 15 (keep GPIO0/1 for the HAT ID EEPROM). SPI must stay disabled
-  (GPIO7-11 are used as plain I/O); I2C must be enabled (`install.sh` does `raspi-config nonint do_i2c 0`).
-* **MCP23017: 9 of 16 used** (4 in, 5 out), 7 spare for an LED ring driver, door switch, low-ice LED, a second ice motor etc.
-* Fast or timing-sensitive signals stay on the Pi (step pulses via lgpio `tx_pulse`, HX711 clocking, e-stop sense, homing
-  sensors, servo PWM). Slow on/off loads and sensors that are polled every 50 ms go through the MCP23017.
-
-## Pin table — Raspberry Pi (BCM numbering, header pin in brackets)
-| Function | BCM | Pin | Connects to | Boot default |
-|---|---|---|---|---|
-| Pump 1 (vodka) · KPHM400 | GPIO17 | 11 | D4184 #1 TRIG+ | pull-down ✔ |
-| Pump 2 (gin / bourbon) · KPHM400 | GPIO27 | 13 | D4184 #2 TRIG+ | pull-down ✔ |
-| Pump 3 (white rum / red wine) · KPHM400 | GPIO22 | 15 | D4184 #3 TRIG+ | pull-down ✔ |
-| Pump 4 (tequila / pomegranate) · KPHM400 | GPIO23 | 16 | D4184 #4 TRIG+ | pull-down ✔ |
-| Pump 5 (triple sec) | GPIO24 | 18 | D4184 #5 TRIG+ | pull-down ✔ |
-| Pump 6 (lime) | GPIO25 | 22 | D4184 #6 TRIG+ | pull-down ✔ |
-| Pump 7 (simple syrup) | GPIO16 | 36 | D4184 #7 TRIG+ | pull-down ✔ |
-| Pump 8 (cranberry) · KPHM400 | GPIO26 | 37 | D4184 #8 TRIG+ | pull-down ✔ |
-| I2C SDA (MCP23017) | GPIO2 | 3 | MCP SDA (board has 10k pull-ups to 3.3 V) | I2C |
-| I2C SCL (MCP23017) | GPIO3 | 5 | MCP SCL | I2C |
-| Stepper EN (both TMC2209) | GPIO4 | 7 | TMC #1 EN + TMC #2 EN (active LOW) | **pull-up ✔ → drivers OFF at boot** |
-| Ice HX711 DT | GPIO5 | 29 | HX711 #2 DT | input |
-| Ice HX711 SCK | GPIO6 | 31 | HX711 #2 SCK | input → app drives low |
-| Stir Z home (top endstop) | GPIO7 | 26 | switch NO → GND (app enables pull-up) | pull-up ✔ |
-| Stir Z DIR | GPIO9 | 21 | TMC #2 DIR | pull-down ✔ |
-| Stir Z STEP | GPIO10 | 19 | TMC #2 STEP | pull-down ✔ |
-| Turntable home (A3144) | GPIO11 | 23 | hall OUT (open collector, app pull-up) | pull-down → app pull-up |
-| Turntable STEP | GPIO12 | 32 | TMC #1 STEP | pull-down ✔ |
-| Turntable DIR | GPIO13 | 33 | TMC #1 DIR | pull-down ✔ |
-| Rinse-cup servo (PWM) | GPIO18 | 12 | MG996R signal (servo power = 6 V buck) | pull-down ✔ |
-| E-stop sense (NO) | GPIO19 | 35 | e-stop NO → GND | pull-down → app pull-up |
-| Pour HX711 DT | GPIO20 | 38 | HX711 #1 DT | input |
-| Pour HX711 SCK | GPIO21 | 40 | HX711 #1 SCK | output low |
-| 3V3 | – | 1, 17 | both HX711 VCC, MCP23017 VCC, A3144 pull-up side | |
-| GND | – | 6, 9, 14, 20, 25, 30, 34, 39 | all TRIG−, driver GNDs, sensor commons | |
-
-Changed from v1: the POUR button (was GPIO4) and its LED (was GPIO13) moved to the MCP23017, so GPIO4's boot-time pull-up can
-hold the stepper drivers disabled and GPIO12/13 can make step pulses.
-
-## Pin table — MCP23017 (address 0x20: A0/A1/A2 → GND; RESET → 3.3 V)
-| Pin | Dir | Function | Connects to |
+## Stations (top view, angles CCW from the front)
+| Stop | Angle | Role | Scale (default) |
 |---|---|---|---|
-| GPA0 | in (pull-up) | POUR button | button NO → GND |
-| GPA1 | in (pull-up) | IR glass sensor, station A (load) | E18-D80NK black (NPN OUT) |
-| GPA2 | in (pull-up) | IR glass sensor, station B (ice) | E18-D80NK black |
-| GPA3 | in (pull-up) | IR glass sensor, station D (stir) | E18-D80NK black |
-| GPB0 | out | POUR button LED | D4184 #9 TRIG+ |
-| GPB1 | out | Stir spoon motor (JGA25-370) | D4184 #10 TRIG+ |
-| GPB2 | out | Pump 9 — rinse water | D4184 #11 TRIG+ |
-| GPB3 | out | Ice auger IN1 | DRV8871 IN1 |
-| GPB4 | out | Ice auger IN2 | DRV8871 IN2 |
-| GPA4-7, GPB5-7 | – | spare | |
+| **S** | 270° (front) | load an empty glass on the free puck / pick up the finished drink | **yes** (glass + pickup detection) |
+| D | 330° | idle stop | – |
+| A | 30° | idle stop | – |
+| **N** | 90° (back) | **pour**: 8 lines into one fixed nozzle | **yes** (pour to weight) |
+| **B** | 150° | **spin-mix**: servo lowers a sprung arm; a 17HE08 wheel spins the puck back and forth | – |
+| C | 210° | idle stop | – |
 
-Station C (pour) needs no IR sensor: its load cell sees the glass. The MCP powers up with all pins as **inputs**, so
-every MCP-driven load is off at boot until the software configures it (the D4184 boards have their own gate pull-downs).
-E18-D80NK: brown → 5 V buck, blue → GND, black → MCP input. The output is open-collector NPN, so the MCP's 3.3 V pull-up
-sets the logic level and 5 V never reaches the MCP.
+6 pucks ride the table, so **at most 6 drinks are in flight**. Further orders wait in the queue until a drink is picked up.
 
-## Stepper drivers (TMC2209 modules, standalone STEP/DIR mode)
-| | Turntable (TMC #1) | Stir Z (TMC #2) |
-|---|---|---|
-| VM | motion rail 12 V + **100 µF** cap at the module | same |
-| VIO | Pi 3.3 V | Pi 3.3 V |
-| MS1 / MS2 (common TMC2209 table) | GND / GND → **1/8** (v2.2; was 1/16) | GND / GND → **1/8** |
-| Vref (≈ Irms × 1.41) | ~1.2 V for ~0.85 A rms (13.5:1 belt: ~2x the torque margin of the old 6:1 gear at the table) | ~1.0 V (Iverntech lead-screw motor, ≤ 1.0 A) |
-| Steps | 3600 µsteps per 60° index (200 × 8 × 13.5 / 6), 6000 sps cruise | 200 steps/mm (T8, 8 mm lead), 8000 sps |
+## Octopus V1.1 (Marlin) - sockets and ports
+| Octopus port | MCU pin(s) | Connects to | Notes |
+|---|---|---|---|
+| **MOTOR0** (X) | STEP PF13 · DIR PF12 · EN PF14 | turntable 17HS4401 | A4988, MS1-3 jumpers ON (1/16), Vref for 1.0 A |
+| **MOTOR1** (Y) | STEP PG0 · DIR PG1 · EN PF15 | spin wheel 17HE08 | A4988, 1/16, Vref ≈ 70 % of motor rating |
+| MOTOR2-7 | – | empty | |
+| **X-STOP** | PG6 | hall sensor signal (active LOW) | **remove all DIAG jumpers**; see the 3.3 V / 5 V note in firmware/README.md |
+| TFT header TX/RX | PA9 / PA10 (USART1) | Pi pin 10 (GPIO15 RX) / pin 8 (GPIO14 TX), + GND | UART link, 250000 baud; USB-C optional |
+| J26 (Pi header) 5V / GND | – | Pi pin 2/4 (5 V) / pin 6/14 (GND) | powers the Pi |
+| USB-C | – | (optional) Pi USB | `/dev/serial/by-id/usb-*Marlin*` / `*STM32*` |
+| MOTOR_POWER | – | 12/24 V after the e-stop | 2-pin, observe polarity |
+| FAN0-3 (**small pumps 5-8**, v25.1) | PA8 · PE5 · PD12 · PD13 | `out: "fan:0"`…`"fan:3"` | PWM speed control via `M106 P<n> S<0-255>`; jumper each FAN port to the onboard 12 V rail (4 A total, ≤2 A per port per BIQU); flyback protection on board |
+| HE0-3 / BED (optional pumps) | PA2(2) · PA3(3) · PB10(26) · PB11(27) · PA1(1) | `out: "m42:PIN"` | big MOSFETs. Marlin pin number in brackets |
 
-Check the MS-pin table printed for **your** module (BIGTREETECH and FYSETC boards differ). Never unplug a motor with VM live.
-Set Vref with the motor disconnected and the e-stop released.
+Motor wiring: 17HS4401 / 17HE08 coils are normally black+green (A) and red+blue (B). If the motor only buzzes, swap one pair
+within a coil. **Direction check:** `G91 G1 X10 F600` must turn the table **CCW seen from above**; otherwise flip `INVERT_X_DIR`.
 
-## Per-pump / motor channel (D4184, repeat for #1–#11)
-```
- +12V pump rail ──► D4184 VIN+        D4184 OUT+ ──┬──────► load (+)  red
- GND bus ─────────► D4184 VIN−        D4184 OUT− ──┼──────► load (−)  black
-                                                    └─|◄─┘  1N5819: stripe (cathode) to load +
- Pi GPIO / MCP GPB ► D4184 TRIG+
- GND ─────────────► D4184 TRIG−
-```
-Flyback diodes go at the motor terminals, heat-shrunk. JST-SM pairs in every motor lead so modules unplug for cleaning.
+## Raspberry Pi (BCM numbering, header pin in brackets)
+| Function | BCM | Pin | Connects to |
+|---|---|---|---|
+| I2C SDA | GPIO2 | 3 | MCP23017 SDA + PCA9685 SDA (both boards have pull-ups; keep only one set if the bus misbehaves) |
+| I2C SCL | GPIO3 | 5 | MCP23017 SCL + PCA9685 SCL |
+| HX711 **S** DT / SCK | GPIO5 / GPIO6 | 29 / 31 | load/pickup cell (**enabled**) |
+| HX711 **N** DT / SCK | GPIO20 / GPIO21 | 38 / 40 | pour cell (**enabled**) |
+| HX711 D DT / SCK | GPIO12 / GPIO13 | 32 / 33 | spare (disabled) |
+| HX711 A DT / SCK | GPIO16 / GPIO19 | 36 / 35 | spare (disabled) |
+| HX711 B DT / SCK | GPIO22 / GPIO23 | 15 / 16 | spare (disabled) - e.g. to weigh at the mixer |
+| HX711 C DT / SCK | GPIO24 / GPIO25 | 18 / 22 | spare (disabled) |
+| E-stop sense (optional) | – | – | `hardware.estop_gpio: null` by default. Set a BCM pin and wire an NO contact → GND |
+| 3V3 | – | 1, 17 | HX711 VCC (all), MCP23017 VCC, PCA9685 VCC (logic) |
+| 5V | – | 2, 4 | hall sensor supply if the Octopus V pin is 3.3 V |
+| GND | – | 6, 9, 14, 20, 25, 30, 34, 39 | star ground |
 
-## Ice auger (DRV8871)
-`VM` → motion rail (after the e-stop), `GND` → GND bus, `OUT1/OUT2` → JGB37 motor, `IN1/IN2` → MCP GPB3/GPB4.
-IN1=1/IN2=0 forward (feeds ice), 0/1 reverse (clears a jam), 0/0 coast. The module's own current limit
-(set by its R_lim, 30k default ≈ 2 A) is the stall protection. The software stops after `ice.max_s` regardless.
+Enabling more scales is a config/admin change: wire the HX711 to the pins in the table, then tick it in **Admin → Load cells**
+(stored in the DB) or set `enabled: true` in `hardware.scales`. Tare and calibrate each cell with a known weight.
 
-## Load cells → HX711 (both)
+## MCP23017 (I2C 0x20: A0/A1/A2 → GND, RESET → 3.3 V) → MOSFET board
+| MCP pin | Dir | Function | Connects to |
+|---|---|---|---|
+| GPA0 | out | Pump 1 (big) | MOSFET board #1 IN1 |
+| GPA1 | out | Pump 2 (big) | MOSFET board #1 IN2 |
+| GPA2 | out | Pump 3 (big) | MOSFET board #1 IN3 |
+| GPA3 | out | Pump 4 (big) | MOSFET board #1 IN4 |
+| GPA4 | – | spare (v25.1: small pump 5 moved to the Octopus) | |
+| GPA5 | – | spare (v25.1: small pump 6 moved to the Octopus) | |
+| GPA6 | – | spare (v25.1: small pump 7 moved to the Octopus) | |
+| GPA7 | – | spare (v25.1: small pump 8 moved to the Octopus) | |
+| GPB0 | in (pull-up) | POUR button | NO → GND |
+| GPB1 | out | POUR button LED | via a spare MOSFET channel or a 1 k resistor for a small LED |
+| GPB2-7 | – | spare | |
+
+* Mapping is per pump in `config.yaml` → `pumps[].out` (`"mcp:0"` … `"mcp:7"`). `hardware.expander.type` can be `mcp23017`,
+  `pcf8575` or `none`. `active_high: true` = IN high turns the pump on. Flip it for an active-low (opto) board.
+* The MCP powers up with every pin as an **input**, so the MOSFET boards' own pull-downs keep every pump off until the app starts.
+  **Check that your MOSFET board switches fully at a 3.3 V IN** (logic-level MOSFETs/opto LED). If it needs 5 V, power the
+  MCP23017 at 5 V *only if* you also level-shift SDA/SCL, or use an opto board with 3.3 V-compatible inputs.
+* Pump + goes to the board's OUT+, pump − to OUT−. Put a 1N5819 across each pump (stripe to +) unless the board has one.
+
+## Spin-arm servo (PCA9685 ch 0 by default)
+| PCA9685 | Connects to |
+|---|---|
+| VCC | Pi 3V3 (logic) |
+| V+ (terminal) | 6 V buck (servo power), **not** the Pi's 5 V |
+| GND | star ground |
+| ch 0 PWM/V+/GND | spin-arm servo (signal / red / brown) |
+
+Defaults: park 112°, engage 90°, 500-2500 µs. Set the real angles with the slider in **Admin → Spin-mix** (Save as PARK /
+ENGAGE). The table won't turn unless the arm is parked. **Pololu Micro Maestro alternative:** set
+`hardware.servos.spin_arm.controller: maestro` and plug the Maestro's USB into the Pi. Set its serial mode to
+"USB Dual Port" in the Maestro Control Center. Power the servo rail from the 6 V buck.
+
+## Load cells → HX711 (each)
 | Cell wire | HX711 |
 |---|---|
 | Red | E+ |
 | Black | E− |
 | White | A− |
 | Green | A+ |
-Use shielded 4-core cable for the runs; ground the shield at the HX711 end only and route it away from stepper leads.
-The ice cell has a moving end (the hopper hangs from it): leave a 60 mm service loop so the cable doesn't carry weight.
+### Small pumps 5-8 on Octopus FAN0-FAN3 (v25.1)
+| Pump | Ingredient | Octopus port | STM32 pin | App command |
+|---|---|---|---|---|
+| 5 | triple sec | FAN0 | PA8 | `M106 P0 S<duty>` / `M107 P0` |
+| 6 | lime juice | FAN1 | PE5 | `M106 P1 S<duty>` / `M107 P1` |
+| 7 | simple syrup | FAN2 | PD12 | `M106 P2 S<duty>` / `M107 P2` |
+| 8 | cranberry juice | FAN3 | PD13 | `M106 P3 S<duty>` / `M107 P3` |
+
+* Each FAN port is a 2-pin header (+ and switched −). Put the port's **voltage-select jumper on the 12 V rail** position.
+* Pump + → FAN+ , pump − → FAN−. The fan outputs include flyback protection, so no extra diode is needed.
+* **Rail budget:** the onboard 12 V fan rail is 4 A total and ≤2 A per port (BIQU). Four small pumps at ~0.3 A each ≈ 1.2 A,
+  fine. A big 0.8 A pump would leave little margin for all four together; keep big pumps on the MOSFET board.
+* MOSFET board #2 is no longer used. Big pumps 1-4 stay on MOSFET board #1 via MCP23017 GPA0-GPA3.
+* **If the Pi dies mid-pour** (crash, USB unplugged) Marlin keeps the last fan duty: the small pump keeps running. Marlin's
+  inactivity timer (M85) only counts moves and halts the board, so it can't serve as a pump watchdog. The app turns the
+  fan pumps off on e-stop, Admin soft e-stop, shutdown and on every (re)connect, but it can't if it is gone. Wire the
+  hardware **NC e-stop in the pump 12 V feed** (it cuts the Octopus 12 V rail too) for a guaranteed stop.
+
+HX711 VCC → 3V3, GND → GND, DT/SCK → the Pi pins above. RATE pin: tie it high for 80 SPS if your board exposes it (faster
+weighed pours). The default 10 SPS works, with ~0.1 s more lag. Use shielded 4-core cable, ground the shield at the HX711 end
+only, and keep it away from the stepper leads.
 
 ## Power budget (12 V)
 | Load | Current |
 |---|---|
-| 4 pumps at once (`pour_concurrency: 4`; v2.2 KPHM400s draw 0.7-0.8 A each) | ~3.2 A (was ~2.4 A) |
-| Turntable stepper (only while indexing, ~1 s) | ~0.6 A from 12 V |
-| Stir Z stepper + spin motor | ~0.5 A + ~0.3 A |
-| Ice auger (normal / stall, DRV-limited) | ~0.8 A / 2 A |
-| Rinse pump + servo (6 V buck) | ~0.5 A + ~0.4 A peak |
-| Pi 4 + HAT via buck | ~0.8 A |
-| Fan, IR sensors, logic | ~0.2 A |
-| **Worst case (all stations busy, auger stalled)** | **≈ 9 A** on a 12.5 A supply (v2.2; the 7.5 A pump fuse still has 2x margin) |
-
-v2.2 note: the KPHM400 is a brushed DC pump just like the small ones - same D4184 channel and 1N5819 flyback diode, same
-JST-SM plug. Buy the **12 V** version (KPHM400-SW3B25); the 24 V one runs at half speed on 12 V.
+| 1 pump at a time when pouring by weight (big KPHM400 ~0.8 A); up to 4 at once in timed mode | 0.8 A / ~3.2 A |
+| Turntable 17HS4401 at 1.0 A/phase (holding all evening) | ~0.7 A from 12 V |
+| Spin 17HE08 at ~0.7 A/phase | ~0.5 A |
+| Octopus logic + fans | ~0.3 A |
+| Pi 4/5 via buck | ~0.8-1.2 A |
+| Servo (6 V buck) | ~0.4 A peak |
+| **Worst case** | **≈ 6.5 A** on a 12.5 A supply |

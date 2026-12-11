@@ -1,0 +1,5 @@
+part,qty,x,y,z,steep_gt45_5deg_mm2,flat_roof_mm2,band_44_45_5deg_mm2,solid_cm3,g_each,h_each,orientation
+puck_base_rounded_rev5,6,90.0,90.0,3.5,0.0,0.0,0.0,19.37,16.6,0.54,"joint/cup-floor face on the bed, curved sliding bottom UP; only the 0.5 mm x dia 49.8 floor relief is a small bed-side bridge (same as rev2)"
+puck_ring_rev5,6,90.0,90.0,32.0,0.0,19.8,0.0,108.27,43.0,1.23,"joint face on the bed, rim up; 3 blind dia 2.9 tap roofs are tiny"
+tpu_finger_soft_rev5,18,34.1,9.0,3.8,72.3,24.7,2.7,0.67,0.8,0.16,"TPU 95A, back face on the bed (same part as rev3/rev4)"
+tpu_finger_firm_rev5,18,34.1,9.0,3.6,0.0,0.0,0.0,0.83,0.8,0.16,"TPU 95A, back face on the bed (same part as rev3/rev4)"

@@ -22,9 +22,9 @@ const icon = d => d.emoji || glassIcon(d.glass) || FALLBACK_EMOJI;
 const qIcon = q => q.emoji || (menu.find(x=>x.id===q.drink_id)||{}).emoji || FALLBACK_EMOJI;
 const topTxt = d => (d.top||[]).map(t=>`${t.ml} ml ${t.name}`).join(" + ");
 function grad(d){const c=d.colors||["#ff6b8b","#e9c46a"];return `linear-gradient(160deg,${c[0]},${c[1]})`;}
-const STAGE = {load:["🥂","Glass"], ice:["🧊","Ice"], pour:["🍹","Pour"], stir:["🥄","Stir"], ready:["✅","Pickup"]};
+const STAGE = {load:["🥂","Glass"], pour:["🍹","Pour"], mix:["🌀","Mix"], ready:["✅","Pickup"]};
 const WHERE = {loaded:"Glass loaded — the turntable will carry it round", transit:"Moving to the next station",
-  ice:"Adding ice", pour:"Pouring", stir:"Stirring", to_pickup:"Finished — on its way to the front", pickup:"Ready at the front"};
+  pour:"Pouring", mix:"Spin-mixing", to_pickup:"Finished — on its way to the front", pickup:"Ready at the front"};
 function stageChips(q){
   const done = new Set(q.stages_done||[]); const st = [...(q.stages||["load","pour"]), "ready"];
   return `<div class="stages">${st.map(k=>{const [ic,lab]=STAGE[k]||["•",k];
@@ -47,7 +47,7 @@ function renderMenu(){
     <button class="card ${d.available?"":"na"}" data-id="${d.id}">
       <div class="orb" style="--g:${grad(d)}"><div class="glass">${icon(d)}</div></div>
       <h3>${esc(d.name)}</h3><p>${esc(d.description)}</p>
-      <div class="meta">${d.available?`<span class="tag">${d.abv?d.abv+"% ABV":"0%"}</span><span class="tag">${d.method==="stir"?"🥄 stirred":"built"}</span>${d.ice_g?`<span class="tag">${d.no_ice?"no ice now":"🧊 iced"}</span>`:""}`:`<span class="tag">${esc(d.reason)}</span>`}
+      <div class="meta">${d.available?`<span class="tag">${d.abv?d.abv+"% ABV":"0%"}</span><span class="tag">${d.method==="mix"?"🌀 spin-mixed":"built"}</span>${d.ice_g?`<span class="tag">🧊 ice in first</span>`:""}`:`<span class="tag">${esc(d.reason)}</span>`}
       ${(d.top||[]).length?'<span class="tag fizz">🫧 topped</span>':""}${snap&&snap.wait&&snap.wait.busy&&snap.wait.quick.some(q=>q.id===d.id)?'<span class="tag quick">⚡ quick</span>':""}${(d.tags||[]).includes("mocktail")?'<span class="tag zero">zero-proof</span>':""}</div>
     </button>`).join("") || `<div class="empty">Menu loading…</div>`;
   document.querySelectorAll("#menu .card").forEach(el=>el.onclick=()=>openDrink(el.dataset.id));
@@ -63,7 +63,7 @@ function openDrink(id){
     ${(d.top||[]).length?`<p class="note fizz">🫧 Topped by hand at pickup: <b>${esc(topTxt(d))}</b> (bubbles never go through the pumps)</p>`:""}
     ${d.garnish?`<p class="note">🌿 Garnish at pickup: ${esc(d.garnish)}</p>`:""}
     <p class="small muted">🥂 ${esc(d.glass||"")}${d.base?" · "+esc(d.base)+" base":""}${d.finish?" · "+esc(d.finish):""}${d.pour_seconds?` · pours in ~${d.pour_seconds}s`:""}</p>
-    <p class="small muted">${(d.stages||[]).map(k=>(STAGE[k]||["",k]).join(" ")).join(" → ")} → ✅ pickup${d.method==="stir"?` · stirred ${d.stir_s}s`:""}${d.ice_g?` · ${d.ice_g} g ice${d.no_ice?" (ice is out right now — served without)":""}`:""}</p>
+    <p class="small muted">${(d.stages||[]).map(k=>(STAGE[k]||["",k]).join(" ")).join(" → ")} → ✅ pickup${d.method==="mix"?` · spin-mixed ${d.mix_s||10}s`:""}${d.ice_g?` · put ~${d.ice_g} g ice in the glass before it goes on the puck`:""}</p>
     <button class="btn block" id="orderbtn" ${d.available?"":"disabled"}>${d.available?`Queue my ${esc(d.name)}`:esc(d.reason)}</button>`;
   $("#orderbtn").onclick = ()=>order(d);
   openSheet("sheet");
@@ -93,7 +93,7 @@ function myOrderView(o){
   const q = snap?.queue.find(x=>x.id===o.id);
   const r = snap?.recent.find(x=>x.id===o.id);
   if(q){
-    if(q.status==="waiting_glass") return `<div class="track turn"><div class="row"><div class="big">🫵</div><div style="flex:1"><b>It's your turn, ${esc(me)}!</b><div class="small muted">${esc(q.message||"Place an empty glass in the holder at the front of the turntable.")} The machine adds the ice.</div></div></div>
+    if(q.status==="waiting_glass") return `<div class="track turn"><div class="row"><div class="big">🫵</div><div style="flex:1"><b>It's your turn, ${esc(me)}!</b><div class="small muted">${esc(q.message||"Place an empty glass in the holder at the front of the turntable.")}</div></div></div>
       <div style="height:10px"></div><button class="btn block ok" data-go="${o.id}">My glass is in place — Go!</button></div>`;
     if(q.status==="in_progress") return `<div class="track turn"><div class="row"><div class="big">${(STAGE[q.station]||["🔄"])[0]}</div><div style="flex:1"><b>${qIcon(q)} ${esc(q.drink)}: ${esc(WHERE[q.station]||"In progress")}</b><div class="small muted">${esc(q.message||"Hands off the turntable while it works.")}</div></div><b>${Math.round(q.progress*100)}%</b></div>${stageChips(q)}<div class="progress"><i style="width:${q.progress*100}%"></i></div></div>`;
     if(q.status==="ready"){ const d=menu.find(x=>x.id===q.drink_id)||{}; const fin=[(d.top||[]).length?`🫧 top with ${topTxt(d)}`:"", d.garnish?`🌿 ${d.garnish}`:""].filter(Boolean);

@@ -11,7 +11,7 @@ def order_status(c, oid):
 def test_pages_and_health(app_client):
     c = app_client
     assert c.get("/healthz").json()["simulation"] is True
-    for p in ("/", "/admin", "/kiosk", "/qr-card"):
+    for p in ("/", "/admin", "/kiosk", "/qr-card", "/sim"):
         r = c.get(p)
         assert r.status_code == 200 and "<html" in r.text
     assert c.get("/qr.png").content[:4] == b"\x89PNG"
@@ -111,7 +111,7 @@ def test_phone_go_button_when_ir_misses_glass(app_client):
     assert c.post(f"/api/orders/{o['id']}/go", json={"token": o["token"]}).status_code == 200
     wait_for(lambda: order_status(c, o["id"]) == "ready", timeout=30)
     st = c.get(f"/api/orders/{o['id']}").json()
-    assert st["station"] == "pickup" and "stir" in st["stages_done"]
+    assert st["station"] == "pickup" and "mix" in st["stages_done"]
     m.hw.world.remove_glass("load")      # guest takes it
     wait_for(lambda: order_status(c, o["id"]) == "done", timeout=10)
 
@@ -120,10 +120,11 @@ def test_admin_carousel_endpoints(app_client):
     c = app_client
     wait_for(lambda: c.get("/healthz").json()["state"] == "idle")
     il = c.get("/api/admin/interlocks", headers=ADMIN).json()
-    assert il["homed"] and il["stir_up"] and il["rotation"] == []
-    for path, body in (("/api/admin/turntable/jog", {"indexes": 1}), ("/api/admin/ice/test", {"grams": 40}),
-                       ("/api/admin/stir/test", {"seconds": 2}), ("/api/admin/stir/rinse", None),
-                       ("/api/admin/turntable/jog", {"degrees": 10}), ("/api/admin/home", None)):
+    assert il["homed"] and il["arm"] == "parked" and il["octopus"] and il["rotation"] == []
+    for path, body in (("/api/admin/turntable/jog", {"indexes": 1}), ("/api/admin/spin/test", {"seconds": 2}),
+                       ("/api/admin/spin/test", {"seconds": 2, "engage": False}),
+                       ("/api/admin/turntable/jog", {"degrees": 10}), ("/api/admin/turntable/jog", {"steps": -533}),
+                       ("/api/admin/turntable/goto", {"index": 0}), ("/api/admin/home", None)):
         def call():   # a 409 "busy" right after the previous motion settles is a benign race: retry briefly
             r = c.post(path, headers=ADMIN, json=body) if body else c.post(path, headers=ADMIN)
             return r if r.status_code != 409 else None
@@ -131,7 +132,8 @@ def test_admin_carousel_endpoints(app_client):
         assert r.status_code == 200, (path, r.text)
         wait_for(lambda: c.get("/healthz").json()["state"] in ("idle", "needs_home"))
     snap = c.get("/api/state").json()
-    assert snap["carousel"]["homed"] and snap["ice"]["level_g"] < 1400   # 40 g test dispense came out
-    assert c.post("/api/admin/ice/tare", headers=ADMIN).status_code == 200
-    # calibrating with nothing added since the tare is refused instead of dividing by zero
-    assert c.post("/api/admin/ice/calibrate", headers=ADMIN, json={"grams": 1000}).status_code == 400
+    assert snap["carousel"]["homed"] and snap["carousel"]["aligned"] and snap["mix"]["arm"] == "parked"
+    assert snap["carousel"]["pucks"] == 6 and len(snap["carousel"]["slots"]) == 6
+    # the pour-station cell (position 3 = N): tare, then calibrating with nothing added is refused (no divide by 0)
+    assert c.post("/api/admin/scales/3/tare", headers=ADMIN).status_code == 200
+    assert c.post("/api/admin/scales/3/calibrate", headers=ADMIN, json={"grams": 500}).status_code == 400

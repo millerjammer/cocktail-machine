@@ -8,23 +8,60 @@ from typing import Callable
 
 
 class PumpBank(ABC):
-    """A set of on/off pump outputs keyed by pump id."""
+    """A set of on/off pump outputs keyed by pump id (``outputs`` maps id -> output spec, e.g. "mcp:3")."""
 
-    def __init__(self, pump_gpios: dict[int, int]):
-        self.pump_gpios = dict(pump_gpios)
-        self._state = {pid: False for pid in pump_gpios}
+    def __init__(self, outputs: dict[int, str]):
+        self.outputs = dict(outputs)
+        self.pump_gpios = self.outputs          # (v22 name, kept for the watchdog / callers)
+        self._state = {pid: False for pid in outputs}
         self._on_since: dict[int, float] = {}
         self._lock = threading.RLock()
         self.last_off = 0.0
+        self._level = {pid: 0 for pid in outputs}       # 0-255 PWM duty (on/off outputs: 0 or 255)
+        # per-pump speed settings for PWM outputs (set by the Machine from config + DB):
+        #   {"pwm": bool, "fast_duty", "slow_duty", "min_start_duty", "slow_ml_per_sec", "slow_finish_ml"}
+        self.speed: dict[int, dict] = {}
 
     @abstractmethod
     def _write(self, pump_id: int, on: bool) -> None: ...
 
+    def _write_level(self, pump_id: int, level: int) -> None:
+        self._write(pump_id, level > 0)
+
+    def set_level(self, pump_id: int, level: int) -> None:
+        """Set a PWM duty 0-255 (0 = off). On/off outputs treat any level > 0 as on."""
+        level = max(0, min(255, int(round(level))))
+        with self._lock:
+            was = self._state.get(pump_id)
+            self._write_level(pump_id, level)
+            self._level[pump_id] = level
+            self._state[pump_id] = level > 0
+            if level > 0:
+                self._on_since.setdefault(pump_id, time.monotonic())
+            else:
+                self._on_since.pop(pump_id, None)
+                if was:
+                    self.last_off = time.monotonic()
+
+    def level(self, pump_id: int) -> int:
+        return self._level.get(pump_id, 0)
+
+    def is_pwm(self, pump_id: int) -> bool:
+        return bool(self.speed.get(pump_id, {}).get("pwm"))
+
     def set(self, pump_id: int, on: bool) -> None:
+        """On = the pump's FAST duty for PWM outputs (255 otherwise); off = 0."""
+        if on and self.is_pwm(pump_id):
+            self.set_level(pump_id, int(self.speed[pump_id].get("fast_duty", 255)))
+            return
+        if not on:
+            self.set_level(pump_id, 0)
+            return
         with self._lock:
             was = self._state.get(pump_id)
             self._write(pump_id, on)
             self._state[pump_id] = on
+            self._level[pump_id] = 255
             if on:
                 self._on_since.setdefault(pump_id, time.monotonic())
             else:
@@ -77,10 +114,10 @@ class ScaleBase(ABC):
     offset: float = 0.0
 
     @abstractmethod
-    def read_raw(self) -> float | None: ...
+    def read_raw(self, samples: int = 5) -> float | None: ...
 
-    def grams(self) -> float | None:
-        raw = self.read_raw()
+    def grams(self, samples: int | None = None) -> float | None:
+        raw = self.read_raw() if samples is None else self.read_raw(samples=samples)
         if raw is None:
             return None
         return (raw - self.offset) / self.scale_factor
@@ -112,7 +149,7 @@ class Indicator:
 
 
 class DigitalOut(ABC):
-    """Single on/off output (MOSFET channel, driver enable, H-bridge input)."""
+    """Single on/off output (expander pin, LED)."""
 
     def __init__(self) -> None:
         self.value = False
@@ -137,65 +174,11 @@ class DigitalIn(ABC):
         """True = active (glass seen / switch triggered), already polarity-corrected."""
 
 
-class Servo(ABC):
-    angle: float | None = None
-
-    @abstractmethod
-    def move(self, angle: float) -> None: ...
-
-    def detach(self) -> None:
-        pass
-
-
-class HBridge:
-    """DC motor on a 2-input driver (DRV8871): fwd / rev / coast."""
-
-    def __init__(self, in1: DigitalOut, in2: DigitalOut):
-        self.in1, self.in2 = in1, in2
-        self.state = "stop"
-
-    def forward(self) -> None:
-        self.in2.off(); self.in1.on(); self.state = "fwd"
-
-    def reverse(self) -> None:
-        self.in1.off(); self.in2.on(); self.state = "rev"
-
-    def stop(self) -> None:
-        self.in1.off(); self.in2.off(); self.state = "stop"
-
-
-class StepperAxis(ABC):
-    """STEP/DIR axis. Positions are in (micro)steps; motion is blocking."""
-
-    def __init__(self) -> None:
-        self.position = 0
-        self.moving = False
-
-    @abstractmethod
-    def move_steps(self, steps: int, speed: float, accel: float,
-                   stop: Callable[[], bool] | None = None) -> int:
-        """Move `steps` (signed). Returns steps actually moved (less if stopped)."""
-
-    def close(self) -> None:
-        pass
-
-
-def trapezoid(steps: int, speed: float, accel: float, chunk: int = 32) -> list[tuple[float, int]]:
-    """Split a move into (frequency, n_steps) segments with linear accel/decel."""
-    steps = abs(int(steps))
-    if steps == 0:
-        return []
-    out: list[tuple[float, int]] = []
-    v0 = min(speed, max(200.0, accel * 0.05))
-    done = 0
-    while done < steps:
-        n = min(chunk, steps - done)
-        # distance to go after this chunk & distance needed to decelerate from current speed
-        remaining = steps - done
-        s_acc = done
-        v_up = (v0 * v0 + 2 * accel * s_acc) ** 0.5
-        v_down = (v0 * v0 + 2 * accel * max(0, remaining - n)) ** 0.5
-        v = max(v0, min(speed, v_up, v_down))
-        out.append((v, n))
-        done += n
-    return out
+def move_time(dist: float, v: float, a: float) -> float:
+    """Seconds for a rest-to-rest trapezoidal move (Marlin planner, ignoring jerk / junction deviation)."""
+    d = abs(dist)
+    if d <= 0:
+        return 0.0
+    if d >= v * v / a:
+        return d / v + v / a
+    return 2.0 * (d / a) ** 0.5

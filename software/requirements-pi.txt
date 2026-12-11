@@ -1,0 +1,7 @@
+# Raspberry Pi ONLY (live hardware). Not needed for simulation on a Windows / Mac / Linux PC.
+# The Pi's lgpio / gpiozero come from apt (python3-lgpio, python3-gpiozero); the venv is created with
+# --system-site-packages (see deploy/install.sh). These lines are environment-marked as a fallback for pip.
+-r requirements.txt
+smbus2>=0.4 ; platform_machine == 'aarch64'
+lgpio>=0.2 ; platform_machine == 'aarch64'
+gpiozero>=2.0 ; platform_machine == 'aarch64'

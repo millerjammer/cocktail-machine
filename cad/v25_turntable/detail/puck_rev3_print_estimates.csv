@@ -1,0 +1,6 @@
+part,qty_for_6_pucks,x,y,z,flat_roof_mm2,steep_mm2,solid_cm3,g_each,h_each,orientation
+puck_sole_rev3,6,84.4,84.4,3.6,43.5,0.0,15.83,14.2,0.47,"joint face on the bed, sliding face up (chamfer converges upward, csk / drains open up); 0.5 mm floor-relief is a short bed-side bridge"
+puck_body_rev3,6,90.1,90.0,34.1,0.0,0.0,106.99,42.7,1.22,"rim on the bed, well leans in (15.6 deg), joint face / pins / taps / slot ends up; chamfer converges upward"
+puck_skid_rev3,6,80.0,80.0,3.0,0.0,0.0,13.64,12.6,0.43,"OPTIONAL. flat joint face on the bed, R3 sliding face up; csk + drains open up"
+tpu_finger_soft_rev3,18,34.1,9.0,3.8,24.9,73.3,0.67,0.8,0.16,"TPU 95A, back (dovetail) face on the bed, crown up; hollow arch tunnel is a 3.7 mm round roof"
+tpu_finger_firm_rev3,18,34.1,9.0,3.6,0.0,0.0,0.83,0.8,0.16,"TPU 95A, back face on the bed, solid low crown (alternative to soft)"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the printable order QR code PNG (and optional Wi-Fi QR).
 
-  python3 scripts/make_qr.py --url http://192.168.1.50/ -o order-qr.png
+  python3 scripts/make_qr.py --url http://192.168.1.50:8000/ -o order-qr.png   (default: the guest port URL)
   python3 scripts/make_qr.py --wifi-ssid PartyNet --wifi-pass secret -o wifi-qr.png
 """
 import argparse

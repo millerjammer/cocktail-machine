@@ -1,7 +1,9 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#0d0b14">
 <title>Bar admin</title><link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -18,60 +20,138 @@
   </div>
 
   <div id="app" hidden>
-    <div class="panel">
+    <div class="estop">
+      <button class="btn danger huge" id="estop">⛔ E-STOP</button>
+      <button class="btn ghost" id="estopclear" hidden>Release e-stop</button>
+      <span class="small muted" id="mmsg" style="flex:1"></span>
+    </div>
+    <nav class="nav">
+      <a href="#p-machine">Machine</a><a href="#p-tt">Turntable</a><a href="#p-spin">Spin-mix</a><a href="#p-scales">Scales</a>
+      <a href="#p-pumps">Pumps</a><a href="#p-servo">Servos</a><a href="#p-octo">Octopus</a><a href="#p-menu">Menu</a><a href="#p-queue">Queue</a><a href="#p-clean">Cleaning</a>
+    </nav>
+
+    <div class="panel" id="p-machine">
       <h2>Machine</h2>
       <div class="row-gap">
         <button class="btn ghost" id="pause">Pause bar</button>
         <button class="btn ok" id="resume">Resume bar</button>
-        <button class="btn danger" id="stop">■ Stop all motors now</button>
-        <button class="btn ghost" id="home">⌂ Home (spoon up, turntable)</button>
-        <a class="btn ghost" href="/kiosk" target="_blank">Kiosk view</a>
+        <button class="btn ghost" id="home">⌂ Home (park arm, home table)</button>
+        <button class="btn ghost" id="stop">■ Stop maintenance job</button>
+        <a class="btn ghost" id="kiosklink" href="#" target="_blank">Kiosk view</a>
         <a class="btn ghost" href="/qr-card" target="_blank">Print QR card</a>
       </div>
-      <p class="small muted" id="mmsg" style="margin-bottom:0"></p>
+      <div class="kv small" id="urls" style="margin-top:10px"></div>
+      <div id="alerts" class="small" style="margin-top:6px"></div>
     </div>
 
-    <div class="panel">
-      <h2>Turntable</h2>
-      <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center">
-        <div class="tt" id="tt"></div>
-        <div style="flex:1;min-width:240px">
-          <div id="ttinfo" class="small muted">–</div>
-          <div class="row-gap" style="margin-top:10px">
-            <button class="sbtn" data-jog-i="-1">◀ −1 index</button><button class="sbtn" data-jog-i="1">+1 index ▶</button>
-            <button class="sbtn" data-jog-d="-2">−2°</button><button class="sbtn" data-jog-d="2">+2°</button>
+    <div class="panel" id="p-tt">
+      <h2>Turntable <span class="muted small">X axis · 1 unit = 1° of table</span></h2>
+      <div class="cols">
+        <div><div class="tt" id="tt"></div><div class="pucks" id="pucks"></div></div>
+        <div>
+          <div id="ttinfo" class="kv">–</div>
+          <div id="interlocks" class="small" style="margin:6px 0"></div>
+          <div class="state small muted">Go to stop</div>
+          <div class="row-gap" id="gotos"></div>
+          <div class="state small muted" style="margin-top:8px">Jog</div>
+          <div class="row-gap">
+            <button class="sbtn" data-jog-i="-1">◀ −1 stop</button><button class="sbtn" data-jog-i="1">+1 stop ▶</button>
+            <button class="sbtn" data-jog-d="-1">−1°</button><button class="sbtn" data-jog-d="-0.1">−0.1°</button>
+            <button class="sbtn" data-jog-d="0.1">+0.1°</button><button class="sbtn" data-jog-d="1">+1°</button>
           </div>
-          <p class="small muted">Jogging by degrees un-homes the table (press Home afterwards). Index jogs are refused while glasses are on the turntable.</p>
-          <div id="interlocks" class="small"></div>
+          <div class="row-gap" style="margin-top:6px">
+            <input class="num" id="jogdeg" type="number" step="0.05" value="5"> ° <button class="sbtn" id="jogdegb">Jog °</button>
+            <input class="num" id="jogsteps" type="number" step="1" value="160"> steps <button class="sbtn" id="jogstepsb">Jog steps</button>
+          </div>
+          <div class="row-gap" style="margin-top:8px">
+            <button class="sbtn" id="saveoff">📍 Save current position as this stop's offset</button>
+            <button class="sbtn" id="ttest">↻ Test lap (all 6 stops)</button>
+          </div>
+          <p class="small muted">Calibrate a stop: <b>Go to</b> it, nudge with ±0.1° until the puck sits dead-centre under the nozzle / spin wheel, then <b>Save offset</b>. Moves always finish counter-clockwise (backlash). Jogging with drinks on the table is refused.</p>
         </div>
       </div>
-    </div>
-
-    <div class="panel">
-      <h2>Ice station</h2>
-      <div class="lvl" style="max-width:420px"><i id="icebar" style="width:0%"></i></div>
-      <div id="iceinfo" class="small muted">–</div>
-      <div class="row-gap" style="margin-top:10px">
-        <input class="num" id="icegrams" type="number" value="100" min="10" max="400"> g <button class="sbtn" id="icetest">Test dispense</button>
-        <button class="sbtn" id="icerev">Reverse auger 1 s</button>
-        <button class="sbtn" id="icetare">Tare (hopper EMPTY)</button>
-        <input class="num" id="icecalg" type="number" value="1000" min="100" max="5000"> g <button class="sbtn" id="icecal">Calibrate (weight in empty hopper)</button>
-        <button class="sbtn" id="iceclear">Clear fault</button>
+      <div class="fields">
+        <label class="field">Steps / table degree<input id="t_spd" type="number" step="0.0001"></label>
+        <label class="field">Cruise speed °/s<input id="t_speed" type="number" step="1"></label>
+        <label class="field">Accel °/s²<input id="t_acc" type="number" step="10"></label>
+        <label class="field">Home offset °<input id="t_hoff" type="number" step="0.05"></label>
       </div>
-      <p class="small muted">Put a glass at station B before a test dispense. Tare only with the hopper empty — the level reading is hopper weight above the tare.</p>
+      <div class="fields" id="t_offs"></div>
+      <div class="row-gap"><button class="sbtn" id="ttsave">💾 Save turntable settings</button><button class="sbtn" id="ttdef">Default steps/° (200×µstep×6/360)</button></div>
     </div>
 
-    <div class="panel">
-      <h2>Stir station</h2>
-      <div id="stirinfo" class="small muted">–</div>
-      <div class="row-gap" style="margin-top:10px">
-        <input class="num" id="stirsec" type="number" value="5" min="1" max="30"> s <button class="sbtn" id="stirtest">Stir test (lowers spoon!)</button>
-        <button class="sbtn" id="rinse">Rinse spoon</button>
+    <div class="panel" id="p-spin">
+      <h2>Spin-mix <span class="muted small">station B · arm servo + 17HE08 wheel (Y axis)</span></h2>
+      <div class="kv" id="spininfo">–</div>
+      <div style="margin:10px 0">
+        <label class="field"><span>Arm servo angle <b id="servodeg">–</b>°</span><input type="range" id="servoslider" min="0" max="180" step="0.5"></label>
       </div>
-      <p class="small muted">Stir test lowers the spoon at station D — put a glass of water there first.</p>
+      <div class="row-gap">
+        <button class="sbtn" id="setpark">Save as PARK</button><button class="sbtn" id="setengage">Save as ENGAGE</button>
+        <button class="sbtn" id="dopark">Park arm</button><button class="sbtn" id="doengage">Engage arm</button>
+      </div>
+      <div class="fields">
+        <label class="field">Park °<input id="s_park" type="number" step="0.5"></label>
+        <label class="field">Engage °<input id="s_eng" type="number" step="0.5"></label>
+        <label class="field">Wheel rpm<input id="s_rpm" type="number" step="5"></label>
+        <label class="field">Reverse every s<input id="s_rev" type="number" step="0.1"></label>
+        <label class="field">Wheel accel °/s²<input id="s_acc" type="number" step="100"></label>
+      </div>
+      <div class="row-gap"><button class="sbtn" id="spinsave">💾 Save spin settings</button></div>
+      <div class="row-gap" style="margin-top:10px">
+        <input class="num" id="spinsec" type="number" value="6" min="1" max="30"> s
+        <label class="small"><input type="checkbox" id="spineng" checked style="width:auto"> engage arm</label>
+        <button class="sbtn" id="spintest">🌀 Mix test</button>
+      </div>
+      <p class="small muted">Put a cup of water on the puck at B first. The arm must be parked before the table may turn; untick <i>engage</i> to spin the wheel in free air.</p>
     </div>
 
-    <div class="panel">
+    <div class="panel" id="p-scales">
+      <h2>Load cells <span class="muted small" id="scalesum"></span></h2>
+      <div style="overflow-x:auto"><table><thead><tr><th>Stop</th><th>On</th><th>Reading</th><th>Calibrate</th><th>HX711 pins</th></tr></thead><tbody id="scales"></tbody></table></div>
+      <p class="small muted">Tare with the pad empty (no puck cup), then put a known weight on it and press <b>Cal</b>. A scale at N switches the pour to weight mode; at S it detects the glass and the pickup. Readings refresh every second while this page is open.</p>
+    </div>
+
+    <div class="panel" id="p-pumps">
+      <h2>Bottles & pumps</h2>
+      <div style="overflow-x:auto">
+      <table><thead><tr><th>Pump</th><th>Bottle</th><th>Level</th><th>ml/s</th><th>On</th><th>Actions</th></tr></thead><tbody id="pumps"></tbody></table>
+      </div>
+      <div class="row-gap" style="margin-top:8px"><input class="num" id="runsec" type="number" value="3" min="0.1" max="60" step="0.1"> s for <b>Run</b> · <input class="num" id="calsec" type="number" value="10" min="2" max="60"> s for calibration</div>
+      <p class="small muted"><b>Speed-controlled pumps</b> (the small pumps on Octopus fan ports FAN0–FAN3) have a second row: duty 1–255 for <b>fast</b>, <b>slow</b> and the <b>minimum start duty</b> (the slowest duty that still starts the pump). Pours run fast for the bulk and slow for the last <i>finish slow</i> ml. Calibrate ml/s at each speed: fast with the buttons in the main row, slow with <b>Cal slow</b>. <b>Run at duty</b> tests any duty to find the stall point.</p>
+      <p class="small muted"><b>Prime</b> fills the line (6 s). <b>Cal by cup</b>: run into a measuring cup, then <b>Enter ml</b>. <b>Cal by scale</b>: put a cup at N (go to stop N), it weighs what the pump delivers and sets ml/s (uses the ingredient's density).</p>
+    </div>
+
+    <div class="panel" id="p-servo">
+      <h2>Servo channel test</h2>
+      <div class="row-gap">
+        <select id="sv_ctl" style="width:auto"><option value="pca9685">PCA9685</option><option value="maestro">Pololu Maestro</option></select>
+        ch <input class="num" id="sv_ch" type="number" min="0" max="15" value="0">
+        <input class="num" id="sv_us" type="number" min="500" max="2500" step="10" value="1500"> µs
+        <button class="sbtn" id="sv_go">Send</button><button class="sbtn" id="sv_off">Release (no pulse)</button>
+      </div>
+      <input type="range" id="sv_slide" min="500" max="2500" step="10" value="1500" style="margin-top:8px">
+      <div class="small muted" id="servos"></div>
+    </div>
+
+    <div class="panel" id="p-octo">
+      <h2>Octopus (Marlin) <span class="muted small" id="octosum"></span></h2>
+      <div class="kv" id="octoinfo"></div>
+      <div class="row-gap" style="margin:8px 0">
+        <button class="sbtn" id="octoq">Read M114 / M119</button><button class="sbtn" id="octorc">Reconnect</button>
+        <button class="sbtn" data-g="M17">M17 motors on</button><button class="sbtn" data-g="M18">M18 motors off</button><button class="sbtn" data-g="M503">M503</button>
+      </div>
+      <div class="row-gap" id="octoports" style="margin:0 0 8px" hidden>
+        <span class="small">Octopus link:</span> <select id="octoport" style="width:auto"></select>
+        <button class="sbtn" id="octoconnect">Connect</button><button class="sbtn" id="octoports_refresh">Refresh ports</button>
+        <span class="small muted" id="octolink"></span>
+      </div>
+      <div class="console" id="console"></div>
+      <form class="row-gap" id="gform" style="margin-top:8px"><input id="gline" placeholder="G-code, e.g. M114" autocomplete="off" autocapitalize="characters" style="flex:1"><button class="sbtn">Send</button></form>
+      <p class="small muted">Motion commands are refused while drinks are on the table. M112 halts Marlin until the Octopus is reset (press its reset button, then Reconnect).</p>
+    </div>
+
+    <div class="panel" id="p-menu">
       <h2>Menu <span class="muted small" id="menutitle"></span></h2>
       <div class="row-gap">
         <label class="small muted">Profile <select id="menuprof" style="width:auto"></select></label>
@@ -83,41 +163,21 @@
       <button class="sbtn" id="applyload">Apply loadout (after swapping bottles)</button>
       <p class="small muted" id="toppers"></p>
       <div id="menudrinks" class="row-gap" style="flex-wrap:wrap;margin-top:8px"></div>
-      <p class="small muted">Switching is refused while orders are in the queue. Apply loadout maps pumps 1–8 to the menu's bottles and marks them full — prime each swapped line afterwards.</p>
     </div>
 
-    <div class="panel">
+    <div class="panel" id="p-queue">
       <h2>Queue <span class="muted small" id="served"></span></h2>
-      <table><thead><tr><th>#</th><th>Guest</th><th>Drink</th><th>Status</th><th></th></tr></thead><tbody id="queue"></tbody></table>
+      <div style="overflow-x:auto"><table><thead><tr><th>#</th><th>Guest</th><th>Drink</th><th>Status</th><th></th></tr></thead><tbody id="queue"></tbody></table></div>
       <div style="height:10px"></div>
       <button class="sbtn" id="clearq">Clear waiting queue</button>
       <h2 style="margin-top:18px;font-size:15px">Recent</h2>
-      <table><tbody id="recent"></tbody></table>
+      <div style="overflow-x:auto"><table><tbody id="recent"></tbody></table></div>
     </div>
 
-    <div class="panel">
-      <h2>Bottles & pumps</h2>
-      <div style="overflow-x:auto">
-      <table><thead><tr><th>Pump</th><th>Bottle</th><th>Level</th><th>ml/s</th><th>On</th><th>Actions</th></tr></thead><tbody id="pumps"></tbody></table>
-      </div>
-      <p class="small muted">Prime: runs the pump for 6 s to fill the line. Calibrate: hold a measuring cup (or a glass on the tared scale) under the spout, press <b>Cal 20s</b>, then enter the ml collected.</p>
-    </div>
-
-    <div class="panel">
+    <div class="panel" id="p-clean">
       <h2>Cleaning</h2>
-      <p class="small muted">Move all dip tubes into a jug of warm water → run 30 s. Then food-safe sanitizer (e.g. Star San) → 30 s, wait 2 min. Then fresh water → 30 s. Finally lift tubes into air → 15 s to purge.</p>
+      <p class="small muted">Dip tubes into warm water → run 30 s. Then food-safe sanitizer → 30 s, wait 2 min. Then fresh water → 30 s. Finally tubes in air → 15 s to purge.</p>
       <div class="row-gap"><input class="num" id="cleansec" type="number" value="30" min="1" max="60"> s <button class="btn ghost" id="clean">Run all pumps</button></div>
-    </div>
-
-    <div class="panel">
-      <h2>Pour scale (load cell at station C)</h2>
-      <div id="scale" class="small muted">–</div>
-      <div class="row-gap" style="margin-top:10px">
-        <button class="sbtn" id="tare">Tare (empty pad)</button>
-        <input class="num" id="known" type="number" value="500" min="1"> g
-        <button class="sbtn" id="calscale">Calibrate with known weight</button>
-        <button class="sbtn" id="readscale">Read</button>
-      </div>
     </div>
   </div>
 </div>

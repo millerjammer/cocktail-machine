@@ -1,23 +1,22 @@
-"""Simulated hardware: a tiny physics model of the carousel used off-Pi and in tests.
+"""Simulated v25 hardware: a small physics model of the 6-pocket turntable used off-Pi and in tests.
 
-SimWorld tracks what sits in each turntable slot (glass, grams of ice/liquid).
-Sensors read from it, actuators write to it.  Time is scaled by sim_speed.
+SimWorld tracks what sits in each pocket (cup, grams of liquid). The table angle comes from the simulated
+Marlin (FakeMarlin) so the app drives the sim through exactly the same G-code path as the real Octopus.
 """
 from __future__ import annotations
 
 import logging
 import threading
 import time
-from typing import Callable
+from typing import Any, Callable
 
-from .base import (DigitalIn, DigitalOut, HBridge, Indicator, Inputs, PumpBank, ScaleBase,
-                   Servo, StepperAxis, trapezoid)
+from .base import DigitalIn, DigitalOut, Indicator, Inputs, PumpBank, ScaleBase
 
 log = logging.getLogger("cocktail.sim")
 
 
 class SimWorld:
-    GLASS_G = 250.0
+    GLASS_G = 30.0                          # plastic cup + hand-added ice (what the load cell sees)
 
     def __init__(self, slots: int, stations: dict[str, int], sim_speed: float = 1.0):
         self.n = slots
@@ -25,59 +24,121 @@ class SimWorld:
         self.sim_speed = sim_speed
         self.index = 0                      # turntable index (slot s sits at position (s + index) % n)
         self.moving = False
+        self.spinning = False               # spin-mix wheel turning
+        self.arm_engaged = False
         self.glass = [False] * slots
-        self.grams = [0.0] * slots          # contents (ice + liquid)
-        self.auto_glass = True              # simulated guests place / pick up glasses
-        self.place_delay_s = 0.5            # (machine) seconds a simulated guest takes to put the glass down
-        self.hopper_g = 1000.0              # ice in the hopper (v2.1 hopper: ~1100 g cubes / ~750 g nugget to MAX)
-        self.ice_jam_pulses = 0             # >0: auger makes no progress for this many forward pulses
-        self.z_down = False
+        self.grams = [0.0] * slots
+        self.mixed_s = [0.0] * slots        # seconds of agitation each cup got (sim view)
+        self.auto_glass = True              # simulated guests place / pick up cups
+        self.place_delay_s = 0.5
         self.lock = threading.RLock()
+        self.angle_fn: Callable[[], float] | None = None    # physical table angle (deg, hall at 0)
 
-    def slot_at(self, station: str) -> int:
-        return (self.stations[station] - self.index) % self.n
+    def table_pos(self) -> float:
+        """Continuous index (0..n) from the physical angle."""
+        if self.angle_fn is None:
+            return float(self.index)
+        return (self.angle_fn() % 360.0) / (360.0 / self.n)
 
-    def place_glass(self, station: str = "load") -> None:
+    def sync(self) -> None:
+        self.index = int(round(self.table_pos())) % self.n
+
+    def slot_at(self, station: str | int) -> int:
+        pos = self.stations[station] if isinstance(station, str) else int(station)
+        return (pos - self.index) % self.n
+
+    def place_glass(self, station: str | int = "load") -> None:
         with self.lock:
             s = self.slot_at(station)
-            self.glass[s], self.grams[s] = True, 0.0
+            self.glass[s], self.grams[s], self.mixed_s[s] = True, 0.0, 0.0
 
-    def remove_glass(self, station: str = "load") -> None:
+    def remove_glass(self, station: str | int = "load") -> None:
         with self.lock:
             s = self.slot_at(station)
-            self.glass[s], self.grams[s] = False, 0.0
+            self.glass[s], self.grams[s], self.mixed_s[s] = False, 0.0, 0.0
 
-    def add(self, station: str, grams: float) -> None:
+    def add(self, station: str | int, grams: float) -> None:
         with self.lock:
             if self.moving:
-                return
+                return                       # liquid onto the deck (interlocks should make this impossible)
             s = self.slot_at(station)
             if self.glass[s]:
                 self.grams[s] += grams
 
 
 class SimPumpBank(PumpBank):
-    def __init__(self, pump_gpios: dict[int, int], world: SimWorld | None = None):
-        super().__init__(pump_gpios)
-        self.events: list[tuple[float, int, bool]] = []
-        self.flow_ml_s: dict[int, float] = {}
-        self.listeners: list[Callable[[], None]] = []
+    """Pumps pour into whatever cup is under the nozzle (the pour station)."""
 
-    def _write(self, pump_id: int, on: bool) -> None:
-        if pump_id not in self.pump_gpios:
+    def __init__(self, outputs: dict[int, str], world: SimWorld | None = None):
+        super().__init__(outputs)
+        self.world = world
+        self.events: list[tuple[float, int, bool]] = []
+        self.fan_sender: Callable[[str], Any] | None = None   # Octopus link (simulated Marlin, or the real board in hybrid)
+        self.flow_ml_s: dict[int, float] = {}
+        self.level_events: list[tuple[float, int, int]] = []
+        self._t = time.monotonic()
+        self._ilock = threading.Lock()
+
+    def integrate(self) -> None:
+        with self._ilock:
+            now = time.monotonic()
+            if self.world is None:
+                self._t = now
+                return
+            dt = (now - self._t) * self.world.sim_speed
+            self._t = now
+            for pid, on in self._state.items():
+                if on:
+                    self.world.add("pour", self.flow_of(pid) * dt)
+
+    def flow_of(self, pid: int) -> float:
+        """Flow now: full ml/s for on/off pumps; for PWM pumps interpolate between the slow- and fast-duty flows."""
+        full = self.flow_ml_s.get(pid, 1.5)
+        sp = self.speed.get(pid) or {}
+        if not sp.get("pwm"):
+            return full
+        lvl = self.level(pid)
+        fd, sd = int(sp.get("fast_duty", 255)), int(sp.get("slow_duty", 140))
+        slow = float(sp.get("slow_ml_per_sec") or full * 0.5)
+        if lvl <= 0:
+            return 0.0
+        if fd == sd:
+            return full
+        f = (lvl - sd) / (fd - sd)
+        return max(0.0, slow + (full - slow) * f)
+
+    def _forward_fan(self, pump_id: int, level: int) -> None:
+        spec = str(self.outputs.get(pump_id, ""))
+        if self.fan_sender is not None and spec.lower().startswith("fan:") and \
+                getattr(self.fan_sender, "connected", lambda: True)():
+            port = spec.split(":")[1]
+            try:
+                self.fan_sender(f"M106 P{port} S{level}" if level > 0 else f"M107 P{port}")
+            except Exception as exc:
+                log.warning("hybrid: Octopus pump %s: %s", pump_id, exc)
+
+    def _write(self, pump_id: int, on: bool) -> None:      # (on/off path; level path below is used by set_level)
+        if pump_id not in self.outputs:
             raise KeyError(pump_id)
-        for fn in self.listeners:
-            fn()
+        self.integrate()
         self.events.append((time.monotonic(), pump_id, on))
+
+    def _write_level(self, pump_id: int, level: int) -> None:
+        if pump_id not in self.outputs:
+            raise KeyError(pump_id)
+        self.integrate()
+        self.level_events.append((time.monotonic(), pump_id, level))
+        self._forward_fan(pump_id, level)
 
 
 class SimInputs(Inputs):
     def __init__(self) -> None:
-        self.estop = False
+        self.estop = False          # simulated physical e-stop button
+        self.soft_estop = False     # Admin e-stop latch
         self.button = False
 
     def estop_pressed(self) -> bool:
-        return self.estop
+        return self.estop or self.soft_estop
 
     def button_pressed(self) -> bool:
         if self.button:
@@ -87,113 +148,20 @@ class SimInputs(Inputs):
 
 
 class SimSlotScale(ScaleBase):
-    """Pour-station load cell: reads the puck that is lifted onto the pad, and
-    integrates simulated pump flow into it."""
+    """Load cell under the weigh pad at table position ``pos``: reads the cup in whichever pocket is there."""
 
-    def __init__(self, world: SimWorld, pumps: SimPumpBank, station: str = "pour"):
-        self.world, self.pumps, self.station = world, pumps, station
+    def __init__(self, world: SimWorld, pumps: SimPumpBank, pos: int):
+        self.world, self.pumps, self.pos = world, pumps, pos
         self.scale_factor, self.offset = 1.0, 0.0
-        self._last = time.monotonic()
-        self._lock = threading.Lock()
-        pumps.listeners.append(self._integrate)
 
-    def _integrate(self) -> None:
-        with self._lock:
-            now = time.monotonic()
-            dt = (now - self._last) * self.world.sim_speed
-            self._last = now
-            for pid, on in self.pumps._state.items():
-                if on:
-                    self.world.add(self.station, self.pumps.flow_ml_s.get(pid, 1.5) * dt)
-
-    def read_raw(self) -> float | None:
-        self._integrate()
+    def read_raw(self, samples: int = 5) -> float | None:
+        self.pumps.integrate()
         w = self.world
         with w.lock:
             if w.moving:
                 return 0.0
-            s = w.slot_at(self.station)
+            s = w.slot_at(self.pos)
             return (w.GLASS_G + w.grams[s]) if w.glass[s] else 0.0
-
-
-class SimHopperScale(ScaleBase):
-    def __init__(self, world: SimWorld):
-        self.world = world
-        self.scale_factor, self.offset = 1.0, 0.0
-        self.module_g = 1800.0  # empty hopper + auger + motor
-
-    def read_raw(self) -> float | None:
-        return self.module_g + self.world.hopper_g
-
-
-class SimIceMotor(HBridge):
-    """Auger: forward moves ice from hopper into the glass at the ice station."""
-
-    def __init__(self, world: SimWorld, rate_g_s: float = 18.0):
-        self.world, self.rate = world, rate_g_s
-        self._t = time.monotonic()
-        self._lock = threading.Lock()
-        self._fwd_started_jammed = False
-
-        class _Pin(DigitalOut):
-            def _write(self, on: bool) -> None:
-                pass
-        super().__init__(_Pin(), _Pin())
-
-    def _integrate(self) -> None:
-        with self._lock:
-            now = time.monotonic()
-            dt = (now - self._t) * self.world.sim_speed
-            self._t = now
-            if self.state == "fwd" and not self._fwd_started_jammed:
-                g = min(self.world.hopper_g, self.rate * dt)
-                self.world.hopper_g -= g
-                self.world.add("ice", g)
-
-    def forward(self) -> None:
-        self._integrate()
-        self._fwd_started_jammed = self.world.ice_jam_pulses > 0
-        if self._fwd_started_jammed:
-            self.world.ice_jam_pulses -= 1
-        super().forward()
-
-    def reverse(self) -> None:
-        self._integrate()
-        super().reverse()
-
-    def stop(self) -> None:
-        self._integrate()
-        super().stop()
-
-
-class SimStepper(StepperAxis):
-    def __init__(self, name: str, sim_speed: float = 1.0, on_move: Callable[[bool], None] | None = None,
-                 enabled: Callable[[], bool] | None = None):
-        super().__init__()
-        self.name, self.sim_speed = name, sim_speed
-        self.on_move = on_move
-        self.enabled = enabled or (lambda: True)
-
-    def move_steps(self, steps: int, speed: float, accel: float, stop=None) -> int:
-        if not self.enabled():
-            raise RuntimeError(f"{self.name}: drivers disabled")
-        sign = 1 if steps >= 0 else -1
-        done = 0
-        self.moving = True
-        if self.on_move:
-            self.on_move(True)
-        try:
-            for f, n in trapezoid(steps, speed, accel):
-                if stop and stop():
-                    break
-                time.sleep(n / f / self.sim_speed)
-                done += n
-                self.position += sign * n
-        finally:
-            self.moving = False
-            if self.on_move:
-                self.on_move(False)
-        return sign * done
 
 
 class SimPin(DigitalOut):
@@ -211,11 +179,6 @@ class SimFuncIn(DigitalIn):
 
     def read(self) -> bool:
         return bool(self.fn())
-
-
-class SimServo(Servo):
-    def move(self, angle: float) -> None:
-        self.angle = angle
 
 
 class SimIndicator(Indicator):

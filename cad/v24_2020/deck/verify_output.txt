@@ -1,0 +1,199 @@
+Deck / collar engagement (frame z, mm):
+  station    proc   iface  cyl_top  engage
+  load        0.0   100.0    135.5    32.5
+  ice        45.0   118.0    153.5    35.5
+  pour       90.0   128.0    163.5    27.0
+  stir      135.0   120.0    155.5    35.0
+  pickC     180.0   130.0    165.5    25.0
+  pickD     225.0   130.0    165.5    25.0
+  pickA     270.0   130.0    165.5    25.0
+  pickB     315.0   116.0    151.5    35.5
+
+Deck Ø392, plate 8 mm, underside z=103 (3 mm above the 2020 top).
+  Collar ID Ø91.2, wall 5, z=103–155.
+
+Bearing: TamBee 6-inch lazy Susan bearing base, aluminum, black, base only  (https://www.amazon.com/dp/B0GTQ7HGHY)
+  Ø140 × 10 mm, bore Ø89, holes Ø5.1 (4+4, M4), outer PCD 127.0, inner PCD 100.0 (measured), inner offset 0.0°, race r 56.75 (assumed), spacer 1.2 mm.
+
+Drive: 120T ring fused to the hub + 20T pulley, 6:1
+  Centre distance 61.80 mm (slot -1..+4), belt z=11, pulley z=6–22, motor face z=29, body to z=69
+  NEMA body r_out at full slide 87.0 mm; track inner r=100, clearance 13.0 mm
+
+Pairwise interference of the deck pack (every part its own solid):
+    [motor slide -1 mm] no part touches any other part (13 solids)
+    [motor slide +0 mm] no part touches any other part (13 solids)
+    [motor slide +4 mm] no part touches any other part (13 solids)
+
+Assembly sweep: hub + deck lowered from above onto the finished stool/mount/motor:
+    clear: nothing in the fixed pack or the bearing bore is in the hub's path
+    motor + pulley are installed after the hub. Motor face x=39.65 at slide -1: 2.65 mm from the hub tube, flange (z 7-8) is 21 mm below the motor body (z>=29)
+
+Screw-path check: shank must be free in every clearance hole, end in its
+thread part with the stated engagement, touch nothing else, and each head
+must sit in free space (no overlap with any part):
+    OK seam r=67                    engagement   13.7 mm  
+    OK seam r=79                    engagement   13.7 mm  
+    OK seam r=190                   engagement   13.7 mm  
+    OK hub lip 0°                   engagement   15.2 mm  
+    OK hub lip 45°                  engagement   15.2 mm  
+    OK hub lip 90°                  engagement   15.2 mm  
+    OK hub lip 135°                 engagement   15.2 mm  
+    OK hub lip 180°                 engagement   15.2 mm  
+    OK hub lip 225°                 engagement   15.2 mm  
+    OK hub lip 270°                 engagement   15.2 mm  
+    OK hub lip 315°                 engagement   15.2 mm  
+    OK bearing inner 45°            engagement    8.8 mm  
+    OK bearing inner 135°           engagement    8.8 mm  
+    OK bearing inner 225°           engagement    8.8 mm  
+    OK bearing inner 315°           engagement    8.8 mm  
+    OK bearing outer 45°            engagement   10.0 mm  
+    OK bearing outer 135°           engagement   10.0 mm  
+    OK bearing outer 225°           engagement   10.0 mm  
+    OK bearing outer 315°           engagement   10.0 mm  
+    OK stool foot 90° r=68.0        engagement   18.2 mm  
+    OK stool foot 90° r=82.0        engagement   18.2 mm  
+    OK stool foot 180° r=68.0       engagement   18.2 mm  
+    OK stool foot 180° r=82.0       engagement   18.2 mm  
+    OK stool foot 270° r=68.0       engagement   18.2 mm  
+    OK stool foot 270° r=82.0       engagement   18.2 mm  
+    OK mount leg x=44.8             engagement   18.2 mm  
+    OK mount leg x=82.0             engagement   18.2 mm  
+    OK NEMA face (-15.5,-15.5)      engagement    3.2 mm  
+    OK NEMA face (-15.5,+15.5)      engagement    3.2 mm  
+    OK NEMA face (+15.5,-15.5)      engagement    3.2 mm  
+    OK NEMA face (+15.5,+15.5)      engagement    3.2 mm  
+
+Deck pack vs the rest of the machine (slim pairwise, world-placed weigh):
+    fixed pack ∩ track_NE                        0.00 mm³
+    bearing ∩ track_NE                           0.00 mm³
+    M5 heads ∩ track_NE                          0.00 mm³
+    fixed pack ∩ track_NW                        0.00 mm³
+    bearing ∩ track_NW                           0.00 mm³
+    M5 heads ∩ track_NW                          0.00 mm³
+    fixed pack ∩ track_SW                        0.00 mm³
+    bearing ∩ track_SW                           0.00 mm³
+    M5 heads ∩ track_SW                          0.00 mm³
+    fixed pack ∩ track_SE                        0.00 mm³
+    bearing ∩ track_SE                           0.00 mm³
+    M5 heads ∩ track_SE                          0.00 mm³
+    fixed pack ∩ frame_assembly                  0.00 mm³
+    rotating group ∩ frame_assembly              0.00 mm³
+    M5 heads ∩ frame_assembly (expected: heads sit proud of the pad, not in the rail)     0.00 mm³
+  Full revolution (rotating group stepped 0..45° every 7.5°; the stations repeat every 45°):
+      rot   0.0° ∩ frame                         0.00 mm³
+      rot   0.0° ∩ track_NE                      0.00 mm³
+      rot   0.0° ∩ track_NW                      0.00 mm³
+      rot   0.0° ∩ track_SW                      0.00 mm³
+      rot   0.0° ∩ track_SE                      0.00 mm³
+      rot   0.0° ∩ fixed pack (stool/yokes/mount/motor)     0.00 mm³
+      rot   7.5° ∩ frame                         0.00 mm³
+      rot   7.5° ∩ track_NE                      0.00 mm³
+      rot   7.5° ∩ track_NW                      0.00 mm³
+      rot   7.5° ∩ track_SW                      0.00 mm³
+      rot   7.5° ∩ track_SE                      0.00 mm³
+      rot   7.5° ∩ fixed pack (stool/yokes/mount/motor)     0.00 mm³
+      rot  15.0° ∩ frame                         0.00 mm³
+      rot  15.0° ∩ track_NE                      0.00 mm³
+      rot  15.0° ∩ track_NW                      0.00 mm³
+      rot  15.0° ∩ track_SW                      0.00 mm³
+      rot  15.0° ∩ track_SE                      0.00 mm³
+      rot  15.0° ∩ fixed pack (stool/yokes/mount/motor)     0.00 mm³
+      rot  22.5° ∩ frame                         0.00 mm³
+      rot  22.5° ∩ track_NE                      0.00 mm³
+      rot  22.5° ∩ track_NW                      0.00 mm³
+      rot  22.5° ∩ track_SW                      0.00 mm³
+      rot  22.5° ∩ track_SE                      0.00 mm³
+      rot  22.5° ∩ fixed pack (stool/yokes/mount/motor)     0.00 mm³
+      rot  30.0° ∩ frame                         0.00 mm³
+      rot  30.0° ∩ track_NE                      0.00 mm³
+      rot  30.0° ∩ track_NW                      0.00 mm³
+      rot  30.0° ∩ track_SW                      0.00 mm³
+      rot  30.0° ∩ track_SE                      0.00 mm³
+      rot  30.0° ∩ fixed pack (stool/yokes/mount/motor)     0.00 mm³
+      rot  37.5° ∩ frame                         0.00 mm³
+      rot  37.5° ∩ track_NE                      0.00 mm³
+      rot  37.5° ∩ track_NW                      0.00 mm³
+      rot  37.5° ∩ track_SW                      0.00 mm³
+      rot  37.5° ∩ track_SE                      0.00 mm³
+      rot  37.5° ∩ fixed pack (stool/yokes/mount/motor)     0.00 mm³
+      rot  45.0° ∩ frame                         0.00 mm³
+      rot  45.0° ∩ track_NE                      0.00 mm³
+      rot  45.0° ∩ track_NW                      0.00 mm³
+      rot  45.0° ∩ track_SW                      0.00 mm³
+      rot  45.0° ∩ track_SE                      0.00 mm³
+      rot  45.0° ∩ fixed pack (stool/yokes/mount/motor)     0.00 mm³
+    fixed pack (slide -1) ∩ weigh_frame_load     0.00 mm³
+    fixed pack (slide +4) ∩ weigh_frame_load     0.00 mm³
+    fixed pack ∩ weigh_base_load                 0.00 mm³
+    fixed pack ∩ cell_load                       0.00 mm³
+    M5 heads ∩ weigh_frame_load                  0.00 mm³
+    M5 heads ∩ weigh_base_load                   0.00 mm³
+    rotating group ∩ weigh_frame_load            0.00 mm³
+    fixed pack (slide -1) ∩ weigh_frame_ice      0.00 mm³
+    fixed pack (slide +4) ∩ weigh_frame_ice      0.00 mm³
+    fixed pack ∩ weigh_base_ice                  0.00 mm³
+    fixed pack ∩ cell_ice                        0.00 mm³
+    M5 heads ∩ weigh_frame_ice                   0.00 mm³
+    M5 heads ∩ weigh_base_ice                    0.00 mm³
+    rotating group ∩ weigh_frame_ice             0.00 mm³
+    fixed pack (slide -1) ∩ weigh_frame_pour     0.00 mm³
+    fixed pack (slide +4) ∩ weigh_frame_pour     0.00 mm³
+    fixed pack ∩ weigh_base_pour                 0.00 mm³
+    fixed pack ∩ cell_pour                       0.00 mm³
+    M5 heads ∩ weigh_frame_pour                  0.00 mm³
+    M5 heads ∩ weigh_base_pour                   0.00 mm³
+    rotating group ∩ weigh_frame_pour            0.00 mm³
+    fixed pack (slide -1) ∩ weigh_frame_stir     0.00 mm³
+    fixed pack (slide +4) ∩ weigh_frame_stir     0.00 mm³
+    fixed pack ∩ weigh_base_stir                 0.00 mm³
+    fixed pack ∩ cell_stir                       0.00 mm³
+    M5 heads ∩ weigh_frame_stir                  0.00 mm³
+    M5 heads ∩ weigh_base_stir                   0.00 mm³
+    rotating group ∩ weigh_frame_stir            0.00 mm³
+    fixed pack (slide -1) ∩ weigh_frame_pickC     0.00 mm³
+    fixed pack (slide +4) ∩ weigh_frame_pickC     0.00 mm³
+    fixed pack ∩ weigh_base_pickC                0.00 mm³
+    fixed pack ∩ cell_pickC                      0.00 mm³
+    M5 heads ∩ weigh_frame_pickC                 0.00 mm³
+    M5 heads ∩ weigh_base_pickC                  0.00 mm³
+    rotating group ∩ weigh_frame_pickC           0.00 mm³
+    fixed pack (slide -1) ∩ weigh_frame_pickD     0.00 mm³
+    fixed pack (slide +4) ∩ weigh_frame_pickD     0.00 mm³
+    fixed pack ∩ weigh_base_pickD                0.00 mm³
+    fixed pack ∩ cell_pickD                      0.00 mm³
+    M5 heads ∩ weigh_frame_pickD                 0.00 mm³
+    M5 heads ∩ weigh_base_pickD                  0.00 mm³
+    rotating group ∩ weigh_frame_pickD           0.00 mm³
+    fixed pack (slide -1) ∩ weigh_frame_pickA     0.00 mm³
+    fixed pack (slide +4) ∩ weigh_frame_pickA     0.00 mm³
+    fixed pack ∩ weigh_base_pickA                0.00 mm³
+    fixed pack ∩ cell_pickA                      0.00 mm³
+    M5 heads ∩ weigh_frame_pickA                 0.00 mm³
+    M5 heads ∩ weigh_base_pickA                  0.00 mm³
+    rotating group ∩ weigh_frame_pickA           0.00 mm³
+    fixed pack (slide -1) ∩ weigh_frame_pickB     0.00 mm³
+    fixed pack (slide +4) ∩ weigh_frame_pickB     0.00 mm³
+    fixed pack ∩ weigh_base_pickB                0.00 mm³
+    fixed pack ∩ cell_pickB                      0.00 mm³
+    M5 heads ∩ weigh_frame_pickB                 0.00 mm³
+    M5 heads ∩ weigh_base_pickB                  0.00 mm³
+    rotating group ∩ weigh_frame_pickB           0.00 mm³
+    puck_load ∩ deck quadrants                   0.00 mm³
+    puck_load ∩ fixed pack                       0.00 mm³
+    puck_ice ∩ deck quadrants                    0.00 mm³
+    puck_ice ∩ fixed pack                        0.00 mm³
+    puck_pour ∩ deck quadrants                   0.00 mm³
+    puck_pour ∩ fixed pack                       0.00 mm³
+    puck_stir ∩ deck quadrants                   0.00 mm³
+    puck_stir ∩ fixed pack                       0.00 mm³
+    puck_pickC ∩ deck quadrants                  0.00 mm³
+    puck_pickC ∩ fixed pack                      0.00 mm³
+    puck_pickD ∩ deck quadrants                  0.00 mm³
+    puck_pickD ∩ fixed pack                      0.00 mm³
+    puck_pickA ∩ deck quadrants                  0.00 mm³
+    puck_pickA ∩ fixed pack                      0.00 mm³
+    puck_pickB ∩ deck quadrants                  0.00 mm³
+    puck_pickB ∩ fixed pack                      0.00 mm³
+  (values under ~2 mm³ are tessellation slivers; worst real hit: 0.00 mm³)
+
+verify done. pairwise hits: 0, assembly-sweep hits: 0, screw-path problems: 0

@@ -1,0 +1,51 @@
+parts built 3 s
+v25 assembly built 21 s
+e-box + rollers 36 s
+[engaged] interferences (excluding intended contacts): none
+   engaged: tyre to puck 0.01 mm (touching), arm to puck 5.1 mm, motor to puck 5.1 mm
+   engaged: wheel/tyre to upper deck 46.3 mm
+[parked] interferences (excluding intended contacts): none
+   parked spin_base       -> ring swept by passing pucks / cups: 22.0 mm
+   parked spin_arm        -> ring swept by passing pucks / cups: 11.7 mm
+   parked drive_wheel     -> ring swept by passing pucks / cups: 11.2 mm
+   parked o_rings         -> ring swept by passing pucks / cups: 10.0 mm
+   parked pancake_nema17  -> ring swept by passing pucks / cups: 11.5 mm
+   parked arm_screws      -> ring swept by passing pucks / cups: 14.8 mm
+   parked servo           -> ring swept by passing pucks / cups: 56.3 mm
+   parked servo_horn      -> ring swept by passing pucks / cups: 45.4 mm
+   parked spring          -> ring swept by passing pucks / cups: 50.9 mm
+roller flange -> nearest rib/ring 0.91 mm; roller -> deck overlap 0.000
+rollers' swept ring (R 67.7-86.7, z 143.2-156.7) hits fixed parts: none
+roller screw tips: ring R 74.7-79.7, 1.5 mm below the deck; bearing outer R 70.0 -> 4.7 mm clear; lower disc 9.7 mm below
+pocket: Ø91.2, puck Ø90.0 -> 0.60 mm radial play; pressed on the rollers the puck moves out 0.23 mm; closest wall gap while spinning 0.53 mm (mouth corners), 0.83 mm at the hub side
+STEP upper_disc_spin    280.0 x 266.2 x  12.0   126.1 g  3.41 h  overhang>41deg 47.6 mm2  valid True
+STEP spin_base           62.1 x 114.0 x  40.5    21.2 g  0.66 h  overhang>41deg 0.0 mm2  valid True
+STEP spin_arm            56.4 x  92.1 x  15.0     8.6 g  0.33 h  overhang>41deg 0.0 mm2  valid True
+STEP drive_wheel         50.0 x  50.0 x  19.5    12.1 g  0.42 h  overhang>41deg 14.3 mm2  valid True
+STEP roller_drill_jig    98.5 x 112.7 x   8.5    12.7 g  0.43 h  overhang>41deg 0.0 mm2  valid True
+STEP spin_station_assembly_engaged.step (in-use position, reference)
+checks + STEP 82 s
+render spin_iso_full.png
+render spin_closeup_engaged.png
+render spin_closeup_parked.png
+render spin_top_engaged_vs_parked.png
+render deck_drill_drawing.png
+render spin_parts_print.png
+forces: target tyre load 6.0 N -> spring 10.0 N at a 24.0 mm lever (engaged); spring length (hook centres) engaged 26.0, parked 32.6 mm
+horn angles: engaged -95.0 deg (3 mm back-off), parked -73.9 deg  (travel 21.2 deg)
+ratio puck/wheel = 0.582  (tyre Ø52.4 / puck Ø90)
+key points: pivot (-144.9, 129.9), wheel engaged (-164.9, 95.2), servo shaft (-162.0, 176.8), spring post (-186.0, 140.4)
+roller holes (x, y), deck centre origin, +y = back:
+   station N ( 90 deg) side -1: ( -26.90,   72.41)
+   station N ( 90 deg) side +1: (  26.90,   72.41)
+   station B (150 deg) side -1: ( -76.16,   12.91)
+   station B (150 deg) side +1: ( -49.26,   59.50)
+   station C (210 deg) side -1: ( -49.26,  -59.50)
+   station C (210 deg) side +1: ( -76.16,  -12.91)
+   station S (270 deg) side -1: (  26.90,  -72.41)
+   station S (270 deg) side +1: ( -26.90,  -72.41)
+   station D (330 deg) side -1: (  76.16,  -12.91)
+   station D (330 deg) side +1: (  49.26,  -59.50)
+   station A ( 30 deg) side -1: (  49.26,   59.50)
+   station A ( 30 deg) side +1: (  76.16,   12.91)
+done 101 s

@@ -10,7 +10,10 @@ from __future__ import annotations
 import statistics
 import time
 
-import lgpio  # type: ignore
+try:
+    import lgpio  # type: ignore  (Raspberry Pi only; installed from apt)
+except ImportError:  # Windows / PC test: this module is only imported for real Pi hardware
+    lgpio = None  # type: ignore
 
 from .base import ScaleBase
 

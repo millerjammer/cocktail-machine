@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
+# OPTIONAL (v25): the main kiosk is an iPad on the kiosk port - see software/README.md "iPad kiosk".
+# Use this only if you also hang a screen off the Pi itself.
 # Configure Chromium to open the kiosk page full-screen at login (Pi OS Bookworm desktop).
 # Works with both labwc (default since late 2024) and wayfire. Run as the desktop user.
 set -euo pipefail
-URL="${1:-http://localhost/kiosk}"
+URL="${1:-http://localhost:8002/}"
 CMD="chromium-browser --kiosk --noerrdialogs --disable-infobars --incognito --check-for-update-interval=31536000 --overscroll-history-navigation=0 $URL"
 command -v chromium-browser >/dev/null || CMD="${CMD/chromium-browser/chromium}"
 

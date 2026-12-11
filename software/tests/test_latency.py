@@ -1,4 +1,4 @@
-"""v2.2: every Christmas drink <= 90 s from order to ready (single drink, empty queue), express moves."""
+"""v25: Christmas drinks order->ready latency (single drink, empty queue), express moves, Octopus units."""
 import time
 
 import pytest
@@ -21,13 +21,13 @@ def make(tmp_path, speed=30.0, start=True):
     return m
 
 
-def test_config_is_v22_drive():
+def test_config_is_v25_drive():
+    from cocktail.carousel import default_steps_per_deg
     car = load_config()["carousel"]
-    spi = car["motor_steps_per_rev"] * car["microsteps"] * car["gear_ratio"] / car["slots"]
-    assert car["gear_ratio"] == 13.5 and spi == 3600          # 270T GT2 ring / 20T pulley, 1/8 step
-    assert car["index_speed_sps"] <= 8000                     # lgpio tx_pulse comfort zone
-    stir = load_config()["stir"]
-    assert stir["speed_mm_s"] * stir["steps_per_mm"] <= 8000
+    assert car["gear_ratio"] == 6.0 and car["microsteps"] == 16 and car["slots"] == 6
+    assert default_steps_per_deg(car) == pytest.approx(200 * 16 * 6 / 360)        # 53.333 steps per table degree
+    # A4988 + Marlin on the Octopus: step rate at cruise is tiny
+    assert car["index_speed_deg_s"] * default_steps_per_deg(car) < 20000
 
 
 def test_model_latency_every_christmas_drink_under_90s(tmp_path):
@@ -45,10 +45,10 @@ def test_express_move_skips_unused_stations(tmp_path):
     moves = []
     orig = m.tt.advance
     m.tt.advance = lambda k=1: (moves.append(k), orig(k))[1]
-    oid = m.place_order("Ann", "poinsettia")["id"]           # wine + pom, no ice, no stir
+    oid = m.place_order("Ann", "poinsettia")["id"]           # wine + pom, built (no spin-mix)
     wait_for(lambda: m.store.get_order(oid)["status"] in ("ready", "done"), timeout=30)
     m.stop()
-    assert moves == [3, 3], moves                            # A -> pour (skips ice), pour -> A (skips stir)
+    assert moves == [3, 3], moves                            # S -> N pour (skips D, A), N -> S (skips B, C)
 
 
 @pytest.mark.parametrize("drink", ["frosty_mulled_wine", "yule_log_old_fashioned"])

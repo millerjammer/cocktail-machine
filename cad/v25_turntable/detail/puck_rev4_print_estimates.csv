@@ -1,0 +1,5 @@
+part,qty,x,y,z,steep_gt45_5deg_mm2,flat_roof_mm2,band_44_45_5deg_mm2,solid_cm3,g_each,h_each,orientation
+puck_rev4,6,90.0,90.0,35.5,0.0,0.0,2359.2,121.89,50.4,1.42,"BOTTOM on the bed (flat Ø77.3), chamfer 45 deg outward overhang, well opens up, floor is solid"
+puck_curved_bottom_rev4,6,80.0,80.0,5.8,0.0,19.8,0.0,26.91,16.2,0.53,"OPTIONAL. flat mating face on the bed, curved face up, taps open on the bed"
+tpu_finger_soft_rev4,18,34.1,9.0,3.8,72.3,24.7,2.7,0.67,0.8,0.16,"TPU 95A, back face on the bed (same part as rev3)"
+tpu_finger_firm_rev4,18,34.1,9.0,3.6,0.0,0.0,0.0,0.83,0.8,0.16,"TPU 95A, back face on the bed, solid low crown (same as rev3)"

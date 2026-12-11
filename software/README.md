@@ -1,74 +1,191 @@
-# Software
+# Software (v25)
 
-Python 3.10+ · FastAPI · SQLite · vanilla JS (no build step) · gpiozero/lgpio on the Pi.
+Python 3.10+ · FastAPI/uvicorn · SQLite · pyserial (Marlin) · smbus2 (MCP23017, PCA9685) · lgpio (HX711) · vanilla JS, no build step.
+
+**v25 hardware:** a flat turntable with **6 pucks** (17HS4401, 6:1 GT2) and **spin-mix at station B**. At B a servo lowers a sprung
+arm and a pancake 17HE08 wheel spins the puck **back and forth**. There's no ice station and no stir spoon: ice goes into the glass
+by hand. The Pi runs this app and talks G-code to a **BTT Octopus V1.1 running Marlin** (A4988s) over the Pi's GPIO UART (TFT header; USB still works). Pumps run through an
+I2C expander and one MOSFET board (big pumps 1–4); small pumps 5–8 are on the Octopus PWM fan ports FAN0–FAN3 (v25.1), the servo through a PCA9685 (or a Pololu Maestro), and the load cells through HX711s (2 of up to 6
+enabled). See `../firmware/README.md` and `../docs/WIRING.md`.
 
 ```
 cocktail/
-  app.py          FastAPI routes: pages, guest API, admin API, SSE, QR
-  machine.py      v2 scheduler: station pipeline, turntable cycle, pickup hold, e-stop/recovery, planning, maintenance
-  carousel.py     Turntable (homing, indexing), Interlocks, IceStation (weight metering, jam retry), Stirrer (Z, spin, rinse)
-  pumps.py        PumpController: concurrent timed runs, watchdog, e-stop abort
-  db.py           SQLite store: orders, pumps (mapping/calibration/levels), settings
-  events.py       thread-safe SSE broadcaster
-  config.py       YAML config + env overrides, Pi detection
-  qr.py           QR + Wi-Fi QR payloads
-  hw/             hardware layer (GPIO, lgpio steppers, MCP23017, HX711 x2, servo) + simulation twins (turntable, ice, IR)
-  static/         guest.html/js, admin.html/js, kiosk.html, qrcard.html, tt.js (turntable diagram), style.css
-config/config.yaml    machine, carousel, ice, stir, hardware pins, pump->bottle seed mapping
-config/recipes.yaml   classic menu: 8 ingredients, 12 cocktails (ml, method build|stir, ice_g, stir_s) + bottle loadout
-config/recipes_christmas.yaml   Christmas menu: 17 drinks (7 wine, 2 zero-proof), hand-poured `top:` toppers, garnish notes, per-drink emoji
-deploy/               install.sh, cocktail.service, kiosk-setup.sh, uninstall.sh
-scripts/              make_qr.py (print QR PNG), all_off.py (systemd safety)
-tests/                49 pytest tests: core, app/API, carousel, menus, PC prototype (sim API, queue policy, ETAs, gzip SSE, LAN IP)
+  __main__.py     one process, three listeners: guest :8000, admin :8001, kiosk :8002 (asyncio + 3 uvicorn servers)
+  app.py          Runtime (one shared Machine) + create_app(role) / create_apps(); admin routes exist ONLY on the admin app
+  machine.py      scheduler: 6-puck pipeline (load S → pour N → spin-mix B → pickup S), pickup hold, e-stop, wait model,
+                  admin calibration API (turntable, spin, scales, pumps, servos, Octopus console)
+  carousel.py     Interlocks, Turntable (Marlin X in table degrees: home G28 X, CCW-finishing moves, per-stop offsets),
+                  SpinMixer (servo park/engage, alternating Y strokes, quick-stop)
+  pumps.py        PumpController: timed parallel runs, pour-to-weight (sequential, heaviest first), watchdog, e-stop abort
+  db.py           SQLite: orders, pumps (mapping/calibration/levels), settings (all calibrations persist here)
+  hw/marlin.py    MarlinSerial: line numbers + checksums, ok/Resend/busy handling, timeouts, M400/M114/M119, emergency
+                  M410/M112 bypass, reconnect.  FakeMarlin: a timed, fault-injectable Marlin twin for the simulator/tests
+  hw/servo.py     PCA9685 + Pololu Micro Maestro (compact protocol) + sim, behind one ServoBus / NamedServo interface
+  hw/pi_io.py     MCP23017 / PCF8575 expanders, pump outputs "mcp:N" | "pcf:N" | "gpio:N" | "fan:N" (M106) | "m42:PIN"
+  hw/hx711.py     HX711 reader (Pi 4 / Pi 5)
+  hw/sim.py       simulation twin: table angle from FakeMarlin, pucks, glass weights, pump flow, scales, spin arm
+  simapi.py       /api/sim/* (admin port only)
+  static/         guest, admin (calibration), kiosk (iPad), sim pages; tt.js = 6-puck turntable diagram
+config/config.yaml   ports, carousel/turntable, spin, octopus, hardware (expander, servos, scales), pump → output + bottle seed
+config/recipes*.yaml menus (method build|mix, mix_s, ice_g = by-hand guide, density for weighed pours)
+deploy/              install.sh, cocktail.service (3 ports, dialout/i2c/gpio), kiosk-setup.sh (optional Pi screen), uninstall.sh
+scripts/             all_off.py (systemd ExecStopPost), make_qr.py
+tools/               screenshots_v25.py (playwright), latency_table.py
+tests/               pytest: serial driver vs fake serial, port separation, scales, spin-mix, 6-puck cap, scheduler, API, menus
 ```
 
 ## Run
 ```bash
-./run_sim.sh                 # simulation on :8000 (SPEED=5 ./run_sim.sh pours 5x faster)
+./run_sim.sh                 # simulator: guest :8000, admin :8001 (+ /sim), kiosk :8002   (SPEED=10 ./run_sim.sh)
 ./run_tests.sh               # pytest
-python -m cocktail --help    # --sim --speed --port --config --db
+python -m cocktail --help    # --sim --speed --octopus COM5 --guest-port ... --single-port --menu --host-ip --config --db
 ```
-Environment overrides: `COCKTAIL_SIM=1`, `COCKTAIL_SIM_SPEED`, `COCKTAIL_PORT`, `COCKTAIL_ADMIN_PIN`, `COCKTAIL_CONFIG`, `COCKTAIL_DB`, `COCKTAIL_RECIPES`.
+On Windows use `run_sim.bat` / `run_sim.ps1` and `run_tests.bat` (see "Running on a Windows PC" below).
 
-## HTTP API
-| Method & path | Who | Purpose |
+## Running on a Windows PC
+Put this `software` folder in `C:\Users\mille\source\repos\cocktail-machine\` (or keep the whole repo there) and double-click:
+
+| File | Does |
+|---|---|
+| `run_sim.bat` | creates `.venv` (`py -3 -m venv .venv`) on first run, installs `requirements-dev.txt`, starts the simulator on guest **8000**, admin **8001**, kiosk **8002**, and opens the admin page in the browser |
+| `run_sim.ps1` | same from PowerShell: `.\run_sim.ps1`, or `.\run_sim.ps1 -Octopus COM5 -Speed 10`; `-NoBrowser` to skip the browser. If scripts are blocked: `powershell -ExecutionPolicy Bypass -File .\run_sim.ps1` |
+| `run_tests.bat` | installs the dev requirements and runs pytest (simulation only) |
+
+Pass extra options through: `run_sim.bat --octopus COM5`, `run_sim.bat --guest-port 9000 --admin-port 9001 --kiosk-port 9002`.
+`set SPEED=10` before `run_sim.bat` for 10× speed.
+
+* **No Pi libraries needed.** `requirements.txt` only has PC-friendly packages. lgpio, gpiozero and smbus2 are imported lazily
+  (only when real Pi hardware is built) and listed in `requirements-pi.txt` behind `platform_machine == 'aarch64'` markers.
+  Off a Raspberry Pi the app always starts in simulation (`simulation: auto`).
+* **Database:** on Windows the SQLite file is `%LOCALAPPDATA%\cocktail-machine\cocktail.db` (a user-writable folder, so the
+  repo can be in OneDrive/read-only). On the Pi it stays in `software/data/`. Override with `--db` or `COCKTAIL_DB`.
+* **LAN / iPad / phone:** the servers bind to `0.0.0.0` and the banner prints the LAN URLs (`http://192.168.x.y:8000/` guest,
+  `:8002/` kiosk, `:8001/` admin). **Windows Firewall** pops up "Allow Python to communicate on these networks" the first time:
+  tick **Private networks** and Allow, otherwise phones and the iPad can't connect. If you missed it: Windows Security →
+  Firewall & network protection → Allow an app through firewall → Python.
+* **Hybrid mode (real Octopus, simulated rest):** `run_sim.bat --octopus COM5`, `.\run_sim.ps1 -Octopus COM5`, or set
+  `COCKTAIL_OCTOPUS_PORT=COM5`. The Octopus link is the real board over USB serial (pyserial; install the board's USB driver
+  if Windows doesn't show a COM port). Turntable, spin wheel and the **small pumps on FAN0–FAN3 are real**; the MCP23017 pumps,
+  scales and the PCA9685 servo stay simulated. Find the COM port in Device Manager → Ports (COM & LPT), or in
+  **Admin → Octopus → Octopus link**, which lists all serial ports with **Connect** (and "simulated Octopus" to go back).
+  Switching is refused while drinks are on the table.
+
+`--single-port` serves everything on one port (dev only: admin is then reachable from the guest URL).
+Environment overrides: `COCKTAIL_SIM=1`, `COCKTAIL_SIM_SPEED`, `COCKTAIL_GUEST_PORT` (alias `COCKTAIL_PORT`), `COCKTAIL_ADMIN_PORT`,
+`COCKTAIL_KIOSK_PORT`, `COCKTAIL_ADMIN_PIN`, `COCKTAIL_HOST_IP`, `COCKTAIL_CONFIG`, `COCKTAIL_DB`, `COCKTAIL_MENU`.
+
+## Pi ↔ Octopus over UART (TFT header)
+The Pi talks to the Octopus over header-pin UART instead of USB, and is powered from the Octopus **J26** header.
+
+**Wiring (3 wires, 3.3 V logic both sides, no level shifter):**
+| Octopus TFT header | Pi GPIO header | Signal |
 |---|---|---|
-| `GET /` · `/admin` · `/kiosk` · `/qr-card` | all | pages |
-| `GET /qr.png` · `/qr-wifi.png` | all | QR images (order URL / Wi-Fi join) |
-| `GET /api/info` · `/api/menu` · `/api/state` | guest | machine info, menu with availability, queue snapshot |
-| `GET /api/events` | guest | **SSE** stream of snapshots (queue, progress, machine state) |
-| `POST /api/orders {name, drink_id}` | guest | queue a drink → `{id, token}` (token kept in localStorage) |
-| `POST /api/orders/{id}/go {token}` | guest | "my glass is on the front puck, start" (when no IR sensor) |
-| `POST /api/orders/{id}/cancel {token}` | guest | cancel while still queued |
-| `GET /api/admin/status` | admin | snapshot + pumps + scale + stats |
-| `PATCH /api/admin/pumps/{id}` | admin | ingredient, ml_per_sec, level_ml, capacity_ml, enabled, refill |
-| `POST /api/admin/pumps/{id}/prime` · `/calibrate/run` · `/calibrate/set` | admin | maintenance |
-| `POST /api/admin/clean` · `/stop` · `/pause` · `/resume` · `/queue/clear` | admin | bar control |
-| `POST /api/admin/orders/{id}/cancel` · `/go` | admin | cancel/abort, force start |
-| `GET/POST /api/admin/scale[/tare|/calibrate]` | admin | pour-station load cell |
-| `POST /api/admin/home` | admin | home stir Z then turntable (required after boot errors and every e-stop) |
-| `POST /api/admin/turntable/jog {indexes|degrees}` | admin | jog (degree jogs un-home the table) |
-| `GET /api/admin/interlocks` | admin | homed, moving, stir up, busy stations, what blocks rotation |
-| `POST /api/admin/ice/test {grams}` · `/ice/reverse {seconds}` · `/ice/tare` · `/ice/calibrate {grams}` · `/ice/clear-fault` | admin | ice station |
-| `POST /api/admin/stir/test {seconds}` · `/stir/rinse` | admin | stir station |
-| `GET /api/admin/menu` | admin | v2.1: current menu profile, available profiles, bottle loadout (+ whether pumps match), hand toppers, theme |
-| `POST /api/admin/menu/profile {profile}` | admin | switch menu (`classic`, `christmas`, … = `recipes_<name>.yaml`); refused while orders are queued |
-| `POST /api/admin/menu/loadout` | admin | map pumps 1–8 to the menu's loadout and mark them full (after swapping bottles) |
-| `POST /api/admin/menu/theme {mode}` | admin | seasonal theme `auto` (follow menu) / `on` / `off` |
-Admin calls need the header `X-Admin-Pin`.
+| TX = **PA9** (USART1) | pin 10 = **GPIO15** (RXD) | Octopus → Pi |
+| RX = **PA10** (USART1) | pin 8 = **GPIO14** (TXD) | Pi → Octopus |
+| GND | pin 6, 9 or 14 (GND) | common ground |
+
+Leave the TFT header's 5V and RST pins unconnected. Unplug the USB cable between the Pi and the Octopus.
+
+**Pi power from J26:** J26 5V → Pi pin 2/4 (5 V), J26 GND → Pi pin 6/14 (GND). Use short wire of 24 AWG or thicker (thin
+Dupont jumpers can brown the Pi out), and don't plug in the Pi's own USB-C supply at the same time.
+
+**Pi setup:**
+1. `sudo raspi-config` → *Interface Options* → *Serial Port*: "login shell over serial?" → **No**; "serial port hardware enabled?" → **Yes**.
+2. Add to `/boot/firmware/config.txt` (older OS: `/boot/config.txt`):
+   ```
+   dtoverlay=disable-bt
+   ```
+   This puts the full PL011 UART on GPIO14/15 (otherwise the Bluetooth mini-UART is there, and it is unreliable at 250000 baud).
+3. `sudo reboot`. `/dev/serial0` now points to the PL011 UART.
+4. Flash the UART firmware (`firmware.bin` with `SERIAL_PORT_2 1`), see `../firmware/README.md`.
+
+**Config:** `config/config.yaml` → `octopus.port: /dev/serial0`, `octopus.baud: 250000`. A named port is used as given (no
+auto search). For USB instead, set `port: auto`.
+
+**Smoke test:** stop the service, then
+```bash
+sudo systemctl stop cocktail
+.venv/bin/python scripts/uart_check.py            # opens /dev/serial0 @ 250000, sends M115, prints the reply
+```
+A `FIRMWARE_NAME:Marlin 2.1.2.10 ... MACHINE_TYPE:Cocktail v25` line followed by `ok` means the link works.
+
+## Three ports, one machine
+| Port | Who | Serves |
+|---|---|---|
+| **8000 guest** | phones (the QR code points here) | menu, ordering, order tracking, `/api/events` |
+| **8001 admin** | Jim's phone / iPad (PIN) | `/` = admin, `/sim`, `/qr-card`, `/api/admin/*`, `/api/sim/*`, `/docs` |
+| **8002 kiosk** | the bar iPad | `/` = kiosk (full-screen web app), `/manifest.webmanifest`, read-only state |
+
+All three share **one** `Machine` (one process, one serial port). Admin and simulator routes **are not registered** on the guest
+and kiosk apps (404, not just 401), so a guest can't reach them even with the PIN. Ordering is only on the guest port. For real
+isolation, firewall 8001 to your own devices if you like (`ufw allow from 192.168.1.0/24 to any port 8001`). Change ports in
+`machine.ports` or with the env vars above.
+
+## iPad kiosk (replaces the Pi-screen kiosk)
+1. iPad on the same Wi-Fi. In **Safari** open `http://<pi-ip>:8002/` (the admin page shows the exact URL; give the Pi a DHCP
+   reservation so it never changes).
+2. **Share → Add to Home Screen** ("Bar"). Opened from the Home Screen it runs full-screen with no Safari bars
+   (`apple-mobile-web-app-capable` + manifest).
+3. **Settings → Display & Brightness → Auto-Lock → Never**, and keep the iPad on a charger.
+4. **Guided Access:** Settings → Accessibility → Guided Access → On (set a passcode). Open the Bar app, **triple-click** the
+   top/side button → Start. Guests can't leave the page. Triple-click + passcode to exit.
+5. The page reconnects by itself after Wi-Fi blips or Pi restarts. Landscape is the intended layout.
+`deploy/kiosk-setup.sh` (Chromium kiosk on a screen attached to the Pi) still works as a secondary option:
+`kiosk-setup.sh http://localhost:8002/`.
+
+## Admin (port 8001) - calibration checklist
+Works on a phone and an iPad. Settings persist in the DB (`settings` table) and survive restarts.
+1. **Octopus:** status, firmware, M114/M119 read, console (`M503`, `M119`…), Reconnect. Motion commands are refused while drinks
+   are on the table.
+2. **Turntable:** Home; jog by stop, by degrees (±0.1/±1/any) or by motor steps; **Go to** any stop; **Save offset** at the
+   current position for that stop; steps/° (default 200×16×6/360 = 53.3333), speed, accel, home offset; **Test lap**.
+3. **Spin-mix:** live servo slider → Save as PARK / ENGAGE; park/engage buttons; wheel rpm, reverse interval, accel; mix test
+   (engaged or in free air).
+4. **Load cells:** per stop enable/disable (S and N on by default), live grams (1 s refresh), Tare, Cal with a known weight, pins shown.
+5. **Pumps:** bottle/ingredient, level/capacity/full, ml/s; Prime 6 s; Run N s; **Cal by cup** (run N s, then Enter ml) or
+   **Cal by scale** (weighs at N and sets ml/s using the ingredient's density); enable/disable.
+6. **Servo channel test:** any PCA9685/Maestro channel, µs slider, release.
+7. **E-STOP** button pinned at the top: M410 + every output off + M18. Release, then Home.
+
+## Pouring
+* **By weight** whenever the pour stop (N) has an enabled scale: one pump at a time, heaviest liquid first (syrups `density: 1.25`),
+  stopping early by `weight_lead_s` × flow for what's still in the tube. An empty bottle (no weight gain for 4 s) aborts with
+  "no flow". **Timed** (ml ÷ ml/s, pumps in parallel) when N has no scale, or set `machine.pour_mode: timed`.
+* **Speed-controlled small pumps (v25.1):** pumps 5–8 are on Octopus FAN0–FAN3 (`out: "fan:N"`, PWM). Each has **fast duty**,
+  **slow duty**, **min start duty** (1–255, M106 S values), **slow ml/s** and **finish slow for last N ml**, seeded in
+  `config.yaml` and overridden in Admin (stored in the DB). A pour runs at fast duty for the bulk and slow duty for the last
+  N ml; a dose ≤ N ml is all slow. By weight: switch to slow when the scale reaches target − N ml. Big pumps 1–4 are on/off.
+  Firmware kickstart (150 ms full power) applies on every start from off.
+* Glass detection at S uses the S scale (`glass_min_g`, default 8 g, low enough for a plastic cup). Without a scale at S, a
+  glass is assumed when the guest presses "Go" and a pickup is assumed after `pickup_hold_s`.
 
 ## Scheduler in one paragraph
-Each **cycle**: for every station whose slot holds a glass that still needs that station (`load` waits for a new glass
-at A, `ice`, `pour`, `stir`), run its task in its own thread; wait for all; then, if anything needs to move, rotate one index
-(interlocked: no pump, auger or lowered spoon). A finished glass is held at A for `pickup_hold_s` (or until the IR sensor sees
-it lifted). Failures (jam, empty bottle, missing glass) mark the drink failed but let it ride back to A. E-stop: everything off,
-steppers disabled and un-homed, in-progress → failed, waiting → re-queued; nothing moves until Admin → Home.
+Each **cycle**: every stop whose puck holds a glass that still needs that station (`load` at S, `pour` at N, `mix` at B) runs its
+task in its own thread; wait for all; then, if anything needs to move, rotate (interlocked: Octopus connected, homed, arm parked,
+wheel still, no pump on). Express moves skip idle stops. A finished drink rides back to S and is held for pickup. **Only 6 pucks:**
+at most 6 drinks are on the table. New orders start only when the free puck is at S, so with 6 ready drinks waiting for pickup the
+queue simply waits (the wait estimate includes this bound). E-stop: M410, everything off, M18, un-homed, in-progress → failed,
+waiting → re-queued, then Admin → Home.
+
+## HTTP API
+| Method & path | Port | Purpose |
+|---|---|---|
+| `GET /` | all | guest / admin / kiosk page (by port) |
+| `GET /qr.png` · `/qr-wifi.png` · `/api/info` · `/api/menu` · `/api/state` · `/api/wait` · `/api/events` (SSE) | all | read-only |
+| `POST /api/orders {name, drink_id}` · `/api/orders/{id}/go` · `/cancel` | guest | order, "my glass is on the puck", cancel |
+| `GET /api/admin/status` · `POST /api/admin/login` | admin | everything the admin page shows |
+| `POST /api/admin/estop {on}` · `/home` · `/pause` · `/resume` · `/stop` · `/queue/clear` · `/clean` | admin | bar control |
+| `POST /api/admin/turntable/jog {indexes|degrees|steps}` · `/goto {index}` · `/test` · `/save-offset` · `/settings` | admin | turntable |
+| `POST /api/admin/spin/servo {deg}` · `/spin/park` · `/spin/test {seconds, engage}` · `/spin/settings` | admin | spin-mix |
+| `GET /api/admin/scales` · `POST /api/admin/scales/{pos}/enable|tare|calibrate` | admin | load cells |
+| `PATCH /api/admin/pumps/{id}` · `POST …/prime|run|calibrate/run|calibrate/set|calibrate/weigh` | admin | pumps |
+| `POST /api/admin/servo {controller, channel, us}` | admin | raw servo channel test |
+| `GET /api/admin/octopus` · `POST /api/admin/octopus/send {line}` · `/reconnect` | admin | Marlin console |
+| `GET /api/sim/state` · `POST /api/sim/action` | admin (sim only) | simulator |
+| `/api/admin/menu`, `/menu/profile`, `/menu/loadout`, `/menu/theme` | admin | menus |
+Admin calls need the `X-Admin-Pin` header.
 
 ## Adding drinks / ingredients
-**Menus (v2.1):** `recipes.yaml` is the *classic* profile; any `recipes_<name>.yaml` next to it is another profile
-(`title`, optional `theme: christmas`, `loadout:` pump → ingredient, `hand_toppers:`). Drinks should set `emoji` (unique per menu; falls back to 🍹), and may add `base`,
-`garnish` (shown at pickup) and `top: [{name, ml, abv}]` for anything fizzy that's poured by hand - never put carbonated
-liquids on a peristaltic pump. Pick the startup menu with `machine.menu_profile` / `COCKTAIL_MENU`, or switch in Admin → Menu.
-
-Add the ingredient under `ingredients:` and the drink under `drinks:` in `recipes.yaml` (volumes in ml; `method: build` or `stir` with `stir_s`, `ice_g` in grams), restart, then map a pump to the
-ingredient in Admin. The menu hides any drink whose ingredients aren't loaded or are too low, after accounting for orders already queued.
+`recipes.yaml` is the *classic* menu; `recipes_<name>.yaml` adds profiles (switch in Admin → Menu). Volumes in ml;
+`method: build` or `mix` with `mix_s` (3-30 s; v22's `stir`/`stir_s` still load as mix). `ice_g` is shown to the guest as
+the ice to put in by hand. Set `density` on syrups for exact weighed pours. Fizzy toppers are `top:` (hand-poured), never pumped.

@@ -1,0 +1,121 @@
+solids: 149
+unexpected overlaps: none
+expected (screw in its tap / cell thread / T-nut / bearing cone, cup in well, pulley on shaft): 42
+
+thread engagement (self-tapped printed holes):
+  bearing outer -> lower disc        M4x16 flat, 10 ring + 6.0 in Ø3.9x6.5 blind (1.5 floor)
+  bearing inner -> upper disc        M4x20 flat, 10 ring + 1.2 spacer + 8.8 in Ø3.9x9.5 blind (4 plate + 7 boss)
+  hub -> upper disc                  M3x20 button from the boss top, 11 boss + 9 in Ø2.9x12 hub tap
+  cell loaded (through pad)          M4x16 flat, head 3 mm below pad top: 5 pad + 4 spacer + 7 into the cell thread (M4x20 would nearly poke through)
+  cell fixed (through disc)          M4x20 flat, 8 disc + 4 spacer + 8 into the cell thread (still M4x20 with the 5 mm spacer: 7 mm in the thread)
+  lower disc -> sticks               M5x32 flat into T-nut (8 disc + 20 spacer + ~4 in nut), t166 20 mm spacers
+  motor mount -> sticks              4 x M5x12 button from the inside, 4 mm counterbore (6 plate left) + 1.8 lip + 6.2 in the inner T-slot, t166
+  motor -> mount                     M3x10 button, 6 plate + 4 into motor (30/31 slots)
+  pump wall -> shelf beam (rear face) 4 x M5x12 button from the BACK, 4 mm counterbore (4 wall left) + 1.8 slot lip + 6.2 in the T-nut; between the two motor rows at z 140
+  pumps -> pump wall                 M3x10 button from the FRONT into Ø2.9 x 7 blind self-tap holes: little pump 3 flange + 7 in the wall, big pump 4 flange + 6 (1 mm floor at the rear face)
+  MOSFET carrier -> upright          2 x 2 M5x12 button, 3 mm counterbore (3 plate left) + 1.8 lip + 7.2 in the T-nut; both outer T-slots (y 280 / 300)
+  MOSFET module -> carrier           2 x M3x8 button through the pcb (1.6) into slotted Ø2.9 bosses (5 high + 6 plate): 6.4 mm in plastic
+  HX711 hood -> rail outer T-slot    2 x M5x12 button, 3 mm counterbore (1.5 plate left) + 1.8 lip + 7.2 in the T-nut; z 90, 24 mm apart
+  HX711 board -> hood                two printed Ø2.2 x 5.5 pins through Ø2.54 holes, 2.2 mm shoulder standoff; no board screws (optional mushroom or a drop of CA)
+  dispense arm -> bridge             2 x M5x12 button through the ear (8) into bridge T-nuts
+  dispense head -> arm               1 x M3x16 button, 4 flange + 10 in Ø2.9 arm tap
+
+rib stiffness (section second moment I, mm^4 per mm of slab; A = mm^2):
+  lower disc, span between sticks (section y=40)       before I      1700 A    317  ->  after I      4072 A    374   stiffness x2.40  self-weight sag x0.49
+  lower disc, overhang past stick (section y=100)      before I      3256 A    617  ->  after I      4491 A    645   stiffness x1.38  self-weight sag x0.76
+  upper disc, cantilever (section x=75)                before I      1553 A    529  ->  after I      2255 A    397   stiffness x1.45  self-weight sag x0.52
+  upper disc, near rim (section x=125)                 before I       699 A    234  ->  after I      1786 A    204   stiffness x2.55  self-weight sag x0.34
+
+clearances (mm):
+  -- frozen turntable (unchanged from t111) --                   0.00   target 
+  exp hole head edge -> upper slot edge (Ø91.2)                  7.13   target >=3
+  exp hole head edge -> station bore edge (Ø97)                  4.23   target >=3
+  cell fixed-screw head -> station bore edge                     3.20   target >=2
+  exp hole -> nearest cell fixed screw (c-c)                     9.87   target >=9
+  lower disc (ribs) vs any cell                                  3.00   target >=2
+  lower disc (ribs) vs belt                                      3.72   target >=2
+  upper disc vs lower disc                                      11.20   target 11.2
+  puck N vs pad N (sits on pad)                                  0.00   target 0
+  pad N vs lower disc (overload stop)                            1.06   target ~1.06
+  pad N vs cell N (4 mm at the clamp bosses; 5 mm in the relief)     4.00   target 4
+  pad N vs cross stick + (was 0: pad sat on the stick)          21.00   target >=1
+  pad S vs cross stick -                                        21.00   target >=1
+  puck N vs cross stick + (z gap)                               28.00   target >=8
+  cell N vs cross stick +                                        5.61   target >=3
+  -- frame (t135: all cross members 300 mm) --                   0.00   target 
+  rail inner span (300s butt between the 400s)                 300.00   target 300
+  cross sticks / ties abut the rail inner faces (x)              0.00   target 0
+  side rails vs lower disc (nearest, 10 mm in x after t166)     17.20   target >=8
+  side rails vs any cell / spacer (nearest)                     43.57   target >=5
+  side rails vs belt / pulley / hub                             80.20   target >=20
+  motor mount vs side rail                                      58.20   target >=20
+  front tie vs cups (nearest)                                   31.50   target >=10
+  front tie vs lower disc (z gap, disc stayed at 120)           14.00   target >=10
+  stick spacers sit on the sticks (abut)                         0.00   target 0
+  motor mount vs sticks (abuts the inner faces)                  0.00   target 0
+  upright vs bottles                                            95.00   target >=10
+  -- reserved electronics space (not designed yet) --            0.00   target 
+  zone envelopes overlapping any frame / turntable part (mm3)     0.00   target =0
+  every keep-out inside its zone (min margin after 2.4 wall / 3 lid)     0.60   target >=0
+  zone L (low, y105-213, top z70) vs lower disc / cells / motor / sticks    17.20   target >=5
+  zone T (tall, top z124) vs lower disc                         78.74   target >=10
+  zone T vs rear tie / legs (abut = bolted)                      0.00   target >=0
+  zone T / L height vs side-rail top (z100)                      0.00   target box top 124 > rail top: box sits BETWEEN rails (x +-140)
+  -- pumps: one wall on the rear shelf beam (t163, 4 big + 4 little) --     0.00   target 
+  pump wall vs shelf beam r (abuts = bolted)                     0.00   target 0
+  pump wall vs uprights (x gap)                                  6.00   target >=5
+  pump wall vs bottles                                          87.00   target >=50
+  pumps (heads, barbs, motors) vs bottles                       33.00   target >=20
+  big motor ends vs bottles (assumed 62 mm motors, bottles moved +30)    33.00   target >=20
+  highest pump part (barb tip) below bottle tops (mm)           67.00   target >0 (Jim: lower)
+  highest pump part below full-bottle liquid ~z235 (mm)          2.00   target >0 (no siphon above the pumps)
+  big heads vs shelf beams (z / y pocket)                        1.00   target >=1
+  little heads vs shelf beams                                    2.00   target >=1
+  pump heads vs zone T (electronics box)                        13.00   target >=5
+  pumps vs dispense bridge (barbs just behind the beam, assumed length)     0.60   target >=0.5
+  pumps vs dispense arm (heads 6 mm behind the ear in y)         6.27   target >=5
+  big pumps vs shelf beams (head / motor over the beams)         1.00   target >=1
+  little pumps vs shelf beams (heads and barbs under the beams)     2.00   target >=1
+  pumps vs rear tie / side rails / legs (little heads 2 mm over the rear tie)     2.00   target >=2
+  pumps vs zone T (electronics box)                             13.00   target >=3
+  pump vs pump (neighbour gap)                                   3.00   target >=2
+  -- MOSFET carriers (outer faces of the uprights) --            0.00   target 
+  carrier vs its upright (abuts = bolted)                        0.00   target 0
+  carrier vs shelf beams / bridge / rails / ties (nearest)      20.00   target >=5
+  carrier vs bottles                                            78.70   target >=30
+  module vs bottles                                             93.65   target >=30
+  -- HX711 drip hoods (outer faces of the side rails, t167) --     0.00   target 
+  hood vs its rail (abuts = bolted)                              0.00   target 0
+  hoods vs legs (outer face only; S is next to the front-left leg)     0.00   target >=0
+  hoods vs sticks / disc / cells / belt (outer, so they should miss)    20.00   target >=5
+  hoods vs MOSFET carriers / pump wall / bottles / zones        24.17   target >=10
+  hood vs hood (neighbour gap along a rail; tightest is S-C because S is shifted to stay on the rail)     4.60   target >=4
+  -- dispense head (3x5) --                                      0.00   target 
+  dispense tip end vs cup rim (z)                               10.00   target >=8
+  dispense arm vs nearest cup                                   20.00   target >=15
+  dispense head vs nearest cup                                  25.73   target >=8
+  dispense arm vs zone T                                        97.60   target >=50
+  drip-tip clear gap (min, tip to tip)                           1.07   target >=0.5
+  dispense tip level vs full-bottle liquid (~z 235): tip - liquid   -23.40   target <0 => siphon risk, see README
+
+print orientation, STEP, estimate (PETG, 3 walls, 15% gyroid, 0.2 layer):
+  lower_disc         x1  280.1 x  268.7 x  14.1  flat roofs   58.5  steep 3053.4 mm2   178.1 cm3   105 g   2.8 h  (TOP DOWN on the bed (puck face flat), ribs up; csk = 45° bed cones)
+  upper_disc         x1  280.0 x  266.3 x  12.1  flat roofs   47.8  steep    0.0 mm2   212.8 cm3   126 g   3.4 h  (underside on bed, ribs + boss up, csk on top)
+  hub_gt2_120t       x1   80.0 x   80.0 x  36.2  flat roofs   83.2  steep   46.9 mm2    51.6 cm3    31 g   0.9 h  (bottom flange on bed)
+  bearing_spacer     x1  112.0 x  112.0 x   1.2  flat roofs    0.0  steep    0.0 mm2     4.3 cm3     5 g   0.2 h  (flat)
+  motor_mount        x1   60.0 x  142.0 x  10.0  flat roofs  103.9  steep  126.0 mm2    55.7 cm3    32 g   0.9 h  (t166: top face on the bed so the 4 mm end pads print upward; M5 side holes)
+  stick_spacer_20mm  x4   20.0 x   20.0 x  20.0  flat roofs    0.0  steep    0.0 mm2     7.5 cm3     4 g   0.2 h  (t166: 20 mm spacer, M5 through, between coplanar stick and lower disc)
+  weigh_pad          x2   94.1 x   94.1 x   8.0  flat roofs    0.0  steep   17.3 mm2    44.7 cm3    23 g   0.7 h  (cap face on bed; t146 Ø94, 1.5 mm cone gap, t137 relief, heads 3 mm recessed)
+  station_plug       x4   96.1 x   96.1 x   8.1  flat roofs    0.0  steep  514.7 mm2    23.4 cm3    23 g   0.7 h  (lid face on bed, hollow up; unchanged Ø96)
+  cell_spacer_4mm    x4   24.0 x   12.7 x   4.0  flat roofs    0.0  steep    0.0 mm2     1.1 cm3     1 g   0.1 h  (flat, default in the assembly (8 more if all 6 stations weighed))
+  cell_spacer_5mm    x4   24.0 x   12.7 x   5.0  flat roofs    0.0  steep    0.0 mm2     1.4 cm3     1 g   0.1 h  (optional 5 mm shim, same footprint; swap in at either end of the cell)
+  pump_wall          x1  288.0 x  128.0 x   8.0  flat roofs  244.7  steep    0.0 mm2   225.9 cm3   114 g   3.1 h  (t165: wall on the bed, FRONT (flange) face up: M3 taps open upward, M5 counterbores on the bed, no supports)
+  mosfet_carrier     x2   84.0 x   76.0 x  11.0  flat roofs    0.0  steep    0.0 mm2    38.8 cm3    23 g   0.7 h  (t163: plate on the bed, board face up (print one mirrored))
+  hx711_hood         x6   25.2 x   43.9 x  21.3  flat roofs    0.2  steep  139.7 mm2     7.9 cm3     7 g   0.3 h  (t167: rail face on the bed, pins and 45° drip edge up; print 3, then 3 mirrored in the slicer)
+  dispense_arm       x1   68.0 x  181.0 x  40.0  flat roofs   19.7  steep   48.3 mm2    96.9 cm3    45 g   1.3 h  (arm on bed, ear + gussets up)
+  dispense_head      x1   62.4 x   62.3 x  26.3  flat roofs    0.0  steep    0.0 mm2    36.5 cm3    21 g   0.6 h  (flange on bed, drip tips up)
+  TOTAL (all qty): 1101 g PETG, 32.4 h
+wrote /workspace/cocktail-machine/cad/v25_turntable/detail/renders/section_weigh_station.png
+wrote /workspace/cocktail-machine/cad/v25_turntable/detail/renders/section_disc_to_stick.png
+wrote /workspace/cocktail-machine/cad/v25_turntable/detail/renders/assembly_drive.png
+renders written

@@ -18,7 +18,7 @@ NAMES = ["Ava", "Ben", "Cleo", "Dan", "Eve", "Finn", "Gus", "Hana", "Ivy", "Jack
 
 
 class SimAction(BaseModel):
-    action: str = Field(pattern="^(speed|auto_guests|place_glass|remove_glass|estop|home|ice_jam|refill_ice|"
+    action: str = Field(pattern="^(speed|auto_guests|place_glass|remove_glass|estop|home|octopus_unplug|"
                                 "empty_bottle|refill_bottles|random_orders|pause|resume)$")
     value: float | None = None
     pump: int | None = None
@@ -28,7 +28,7 @@ class SimAction(BaseModel):
 def sim_state(m) -> dict[str, Any]:
     hw, w = m.hw, m.hw.world
     tt = m.tt
-    pos = hw.turntable.position / tt.steps_per_index          # continuous index (slot s sits at s + pos)
+    pos = w.table_pos()                      # continuous index from the simulated Marlin's physical angle
     by_id = {o["id"]: o for o in m.store.active_orders()}
     slots = []
     for s in range(tt.n):
@@ -36,8 +36,9 @@ def sim_state(m) -> dict[str, Any]:
         o = by_id.get(oid) if oid else None
         d = m.drinks.get(o["drink_id"]) if o else None
         with w.lock:
-            glass, grams = w.glass[s], w.grams[s]
-        slots.append({"slot": s, "glass": glass, "grams": round(grams, 1), "order_id": oid,
+            glass, grams, mixed = w.glass[s], w.grams[s], w.mixed_s[s]
+        slots.append({"slot": s, "glass": glass, "grams": round(grams, 1), "mixed_s": round(mixed, 1),
+                      "order_id": oid,
                       "guest": o["guest"] if o else None, "drink": o["drink_name"] if o else None,
                       "emoji": drink_emoji(d), "colors": (d or {}).get("colors"),
                       "status": o["status"] if o else None,
@@ -49,17 +50,22 @@ def sim_state(m) -> dict[str, Any]:
                       "color": ing.get("color", "#888"), "level_ml": round(p["level_ml"]),
                       "capacity_ml": p["capacity_ml"], "on": bool(hw.pumps._state.get(p["id"], False)),
                       "enabled": bool(p["enabled"])})
-    lvl = m.ice.level_g()
+    scales = {}
+    for sc in m.scales_info():
+        if sc["enabled"]:
+            scales[sc["pos"]] = sc["grams"]
+    fm = hw.fake_marlin
     return {
         "speed": m.sim_speed, "auto_guests": w.auto_glass, "estop": hw.inputs.estop_pressed(),
         "state": m.state, "message": m.message, "paused": m.paused,
         "turntable": {"pos": round(pos, 4), "index": tt.index, "moving": bool(w.moving), "homed": tt.homed,
-                      "n": tt.n, "stations": dict(m.car["stations"])},
-        "slots": slots, "pumps": pumps,
-        "ice": {"level_g": None if lvl is None else round(lvl), "capacity_g": m.cfg["ice"].get("capacity_g", 1100),
-                "auger": hw.ice_motor.state, "fault": m.ice.fault, "jam_pulses_left": w.ice_jam_pulses},
-        "stir": {"z_mm": round(m.stirrer.z_mm, 1), "spinning": bool(hw.stir_motor.value),
-                 "rinse": bool(hw.rinse_pump.value), "busy": m.stirrer.busy},
+                      "n": tt.n, "stations": dict(m.car["stations"]), "labels": tt.labels,
+                      "angle_deg": round(fm.table_deg() % 360.0, 2) if fm else None},
+        "slots": slots, "pumps": pumps, "scales": scales,
+        "mix": {"arm": m.mixer.arm, "engaged": bool(w.arm_engaged), "spinning": bool(w.spinning),
+                "busy": m.mixer.busy, "strokes": m.mixer.strokes},
+        "octopus": {"connected": hw.octopus.connected, "killed": hw.octopus.killed,
+                    "last": list(hw.octopus.log)[-6:]},
         "busy": dict(m.station_busy),
         "throughput": m.throughput(),
         "wait": m.wait_info(),
@@ -105,11 +111,8 @@ def register_sim(app: FastAPI, M: Callable[[], Any], require_admin: Callable) ->
                 m.admin_home()
             except RuntimeError as exc:
                 raise HTTPException(409, str(exc))
-        elif a == "ice_jam":
-            w.ice_jam_pulses = int(body.value or 2)     # 2 = cleared by reverse-and-retry, 99 = persistent fault
-        elif a == "refill_ice":
-            w.hopper_g = float(m.cfg["ice"].get("capacity_g", 1100))
-            m.ice_clear_fault()
+        elif a == "octopus_unplug":
+            m.hw.octopus.close()                         # like pulling the USB cable: Admin -> Reconnect brings it back
         elif a == "empty_bottle":
             if body.pump is None or not m.store.get_pump(body.pump):
                 raise HTTPException(400, "which pump?")

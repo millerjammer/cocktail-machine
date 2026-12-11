@@ -11,7 +11,16 @@ import yaml
 SOFTWARE_DIR = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = SOFTWARE_DIR / "config" / "config.yaml"
 DEFAULT_RECIPES = SOFTWARE_DIR / "config" / "recipes.yaml"
-DEFAULT_DB = SOFTWARE_DIR / "data" / "cocktail.db"
+def default_db() -> pathlib.Path:
+    """SQLite file in a user-writable folder. Windows: %LOCALAPPDATA%\\cocktail-machine\\cocktail.db (so the repo
+    folder can be read-only / synced); Linux/Pi: software/data/cocktail.db. Override with --db or COCKTAIL_DB."""
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or str(pathlib.Path.home() / "AppData" / "Local")
+        return pathlib.Path(base) / "cocktail-machine" / "cocktail.db"
+    return SOFTWARE_DIR / "data" / "cocktail.db"
+
+
+DEFAULT_DB = default_db()
 
 
 def _load_yaml(path: pathlib.Path) -> dict[str, Any]:
@@ -36,8 +45,17 @@ def load_config(path: str | os.PathLike | None = None) -> dict[str, Any]:
         m["simulation"] = os.environ["COCKTAIL_SIM"].lower() in ("1", "true", "yes")
     if os.environ.get("COCKTAIL_SIM_SPEED"):
         m["sim_speed"] = float(os.environ["COCKTAIL_SIM_SPEED"])
-    if os.environ.get("COCKTAIL_PORT"):
-        m["port"] = int(os.environ["COCKTAIL_PORT"])
+    ports = m.setdefault("ports", {})
+    if not isinstance(ports, dict):
+        ports = m["ports"] = {}
+    for role, dflt in (("guest", 8000), ("admin", 8001), ("kiosk", 8002)):
+        ports.setdefault(role, dflt)
+        env = os.environ.get(f"COCKTAIL_{role.upper()}_PORT")
+        if env:
+            ports[role] = int(env)
+    if os.environ.get("COCKTAIL_PORT"):          # v22 name: the guest port
+        ports["guest"] = int(os.environ["COCKTAIL_PORT"])
+    m["port"] = int(ports["guest"])
     if os.environ.get("COCKTAIL_ADMIN_PIN"):
         m["admin_pin"] = os.environ["COCKTAIL_ADMIN_PIN"]
     sim = m.get("simulation", "auto")
@@ -51,16 +69,26 @@ def load_config(path: str | os.PathLike | None = None) -> dict[str, Any]:
         m["menu_profile"] = os.environ["COCKTAIL_MENU"]
         m["menu_forced"] = True       # an explicit --menu / COCKTAIL_MENU beats the menu last picked in Admin
     hw = cfg.setdefault("hardware", {})
-    hw.setdefault("scale", {"enabled": False})
-    hw.setdefault("ice_scale", {"enabled": False})
+    hw.setdefault("scales", [])
+    hw.setdefault("servos", {"spin_arm": {"controller": "pca9685", "channel": 0, "park_deg": 112, "engage_deg": 90}})
+    hw.setdefault("expander", {"type": "mcp23017", "bus": 1, "address": 0x20})
     cfg.setdefault("wifi", {})
     car = cfg.setdefault("carousel", {})
-    for k, v in {"slots": 6, "stations": {"load": 0, "ice": 2, "pour": 3, "stir": 4}, "motor_steps_per_rev": 200,
-                 "microsteps": 8, "gear_ratio": 13.5, "index_speed_sps": 6000, "accel_sps2": 12000,
-                 "home_speed_sps": 600, "home_offset_steps": 0, "drip_delay_s": 2.0, "load_wait_s": 25}.items():
+    for k, v in {"slots": 6, "labels": ["S", "D", "A", "N", "B", "C"], "stations": {"load": 0, "pour": 3, "mix": 4},
+                 "motor_steps_per_rev": 200, "microsteps": 16, "gear_ratio": 6.0, "index_speed_deg_s": 45,
+                 "accel_deg_s2": 120, "home_speed_deg_s": 15, "home_offset_deg": 0.0, "approach_deg": 2.0,
+                 "drip_delay_s": 2.0, "load_wait_s": 25}.items():
         car.setdefault(k, v)
-    cfg.setdefault("ice", {}).setdefault("enabled", True)
-    cfg.setdefault("stir", {}).setdefault("enabled", True)
+    if int(car["slots"]) != 6:
+        raise ValueError("v25 has exactly 6 pucks (carousel.slots must be 6)")
+    for st in ("load", "pour"):
+        if st not in car["stations"]:
+            raise ValueError(f"carousel.stations needs '{st}'")
+    cfg.setdefault("spin", {}).setdefault("enabled", True)
+    cfg.setdefault("octopus", {})
+    hyb = os.environ.get("COCKTAIL_OCTOPUS_PORT")
+    if hyb:                                   # hybrid sim: this real Octopus port (e.g. COM5); the CLI --octopus wins
+        cfg["octopus"]["hybrid_port"] = hyb
     return cfg
 
 
@@ -126,14 +154,18 @@ def validate_recipes(data: dict[str, Any]) -> None:
             if not (0 < float(ml) <= 500):
                 raise ValueError(f"drink {d['id']}: bad volume for {ing}: {ml}")
         method = d.setdefault("method", "build")
-        if method not in ("build", "stir"):
-            raise ValueError(f"drink {d['id']}: method must be build or stir")
-        d["ice_g"] = float(d.get("ice_g", 0) or 0)
+        if method == "stir":                      # v22 recipes: "stir at station D" is now spin-mix at station B
+            method = d["method"] = "mix"
+        if method not in ("build", "mix"):
+            raise ValueError(f"drink {d['id']}: method must be build or mix")
+        d["ice_g"] = float(d.get("ice_g", 0) or 0)          # v25: ice is added BY HAND with the cup (guide only)
         if not (0 <= d["ice_g"] <= 400):
             raise ValueError(f"drink {d['id']}: ice_g out of range")
-        d["stir_s"] = float(d.get("stir_s", 12 if method == "stir" else 0) or 0)
-        if method == "stir" and not (3 <= d["stir_s"] <= 30):
-            raise ValueError(f"drink {d['id']}: stir_s must be 3-30 s")
+        mix_s = d.pop("stir_s", None) if d.get("mix_s") is None else d.get("mix_s")
+        d.pop("stir_s", None)
+        d["mix_s"] = float(mix_s or (10 if method == "mix" else 0))
+        if method == "mix" and not (3 <= d["mix_s"] <= 30):
+            raise ValueError(f"drink {d['id']}: mix_s must be 3-30 s")
         d["emoji"] = drink_emoji(d)
         # hand-poured toppers (sparkling wine, soda, ginger beer): never pumped - carbonation dies in a peristaltic pump
         tops = d.setdefault("top", []) or []
@@ -214,6 +246,6 @@ def public_url(cfg: dict[str, Any]) -> str:
         return os.environ["COCKTAIL_PUBLIC_URL"].rstrip("/")
     if m.get("public_url"):
         return m["public_url"].rstrip("/")
-    port = int(m.get("port", 80))
+    port = int((m.get("ports") or {}).get("guest", m.get("port", 80)))
     host = local_ip()
     return f"http://{host}" if port == 80 else f"http://{host}:{port}"

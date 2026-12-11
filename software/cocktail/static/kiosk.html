@@ -1,11 +1,18 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<!-- iPad: Safari > Share > Add to Home Screen opens this full-screen; lock it with Guided Access (see README) -->
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Bar"><meta name="theme-color" content="#14101f">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/static/icon-512.png">
 <title>Kiosk</title><link rel="stylesheet" href="/static/style.css">
 <style>
- body{overflow:hidden;cursor:none}
- .k{height:100vh;display:grid;grid-template-columns:1.05fr 1fr;gap:3vw;padding:4vh 4vw;align-items:center}
+ html,body{overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+ body{cursor:none}
+ .k{height:100vh;height:100dvh;padding-top:max(4vh,env(safe-area-inset-top));display:grid;grid-template-columns:1.05fr 1fr;gap:3vw;padding:4vh 4vw;align-items:center}
  .qrbox{background:#fff;border-radius:28px;padding:2.2vh;display:inline-block;box-shadow:0 20px 60px #0009}
  .qrbox img{display:block;width:min(30vw,52vh);height:auto;image-rendering:pixelated}
  .qrs{display:flex;gap:2vw;align-items:flex-end}
@@ -18,6 +25,7 @@
  .kq{list-style:none;padding:0;margin:2vh 0 0;font-size:min(2.2vw,3.2vh)}
  .kq li{display:flex;justify-content:space-between;padding:1.1vh 0;border-bottom:1px solid var(--line)}
  .kq li span:last-child{color:var(--muted)}
+ .pucks span{font-size:min(1.5vw,2.2vh)}
  .state{font-size:min(1.8vw,2.6vh);letter-spacing:.2em;text-transform:uppercase;color:var(--gold)}
 </style>
 </head>
@@ -39,6 +47,7 @@
     <div class="now" id="now">Ready for your order 🍸</div>
     <div class="step" id="nowsub"></div>
     <div class="tt" id="tt"></div>
+    <div class="pucks" id="pucks"></div>
     <div class="state" style="margin-top:2vh">Up next</div>
     <ul class="kq" id="q"></ul>
   </div>
@@ -48,7 +57,7 @@
 const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 fetch("/api/info").then(r=>r.json()).then(i=>{$("#name").textContent=i.name;$("#url").textContent=i.url;
   if(i.wifi_ssid){$("#wifi").hidden=false;$("#ssid").textContent="1 · Join Wi-Fi: "+i.wifi_ssid;}});
-const WHERE={loaded:"glass loaded",transit:"moving",ice:"getting ice 🧊",pour:"pouring 🍹",stir:"stirring 🥄",to_pickup:"coming to the front",pickup:"READY — grab it!"};
+const WHERE={loaded:"glass loaded",transit:"moving",pour:"pouring 🍹",mix:"spin-mixing 🌀",to_pickup:"coming to the front",pickup:"READY — grab it!"};
 const qIcon=q=>q.emoji||"🍹";
 function render(s){
   const xmas=s.machine.theme==="christmas"; document.body.classList.toggle("theme-xmas", xmas);
@@ -58,14 +67,18 @@ function render(s){
   const st={idle:"open",running:"serving",moving:"serving",pickup:"serving",homing:"starting up",needs_home:"paused",paused:"paused",estop:"stopped",maintenance:"maintenance"};
   $("#state").textContent=st[s.machine.state]||s.machine.state;
   if(ready.length){ $("#now").textContent=`🎉 ${ready.map(q=>`${q.guest}${q.emoji?" "+q.emoji:""}`).join(", ")} — your drink is ready!`; $("#nowsub").textContent=ready.map(q=>`${qIcon(q)} ${q.drink}`).join(" · ")+" · take it from the front of the turntable"; }
-  else if(turn){ $("#now").textContent=`${turn.guest}, it's your turn`; $("#nowsub").textContent="Put an empty glass in the front holder — the machine adds ice"; }
+  else if(turn){ $("#now").textContent=`${turn.guest}, it's your turn`; $("#nowsub").textContent="Put your glass in the free puck at the front (S)"; }
   else if(on.length){ $("#now").textContent=on.map(q=>`${q.guest}: ${WHERE[q.station]||"in progress"}`).join(" · "); $("#nowsub").textContent=""; }
   else { $("#now").textContent=s.machine.state==="paused"?"Bar is paused ⏸":(xmas?"Ready for your order 🎄":"Ready for your order 🍸"); $("#nowsub").textContent=s.served?`${s.served} drink${s.served===1?"":"s"} served tonight`:""; }
   const w=s.wait; if(w) $("#kwait").textContent = (w.queue_len||w.in_flight) ? `⏱ Wait for a new order ≈ ${w.eta_s<60?"< 1 min":Math.round(w.eta_s/60)+" min"} · ${w.queue_len} in line` : "⏱ No wait - order now!";
-  renderTurntable($("#tt"), s, Math.min(innerWidth*0.3, innerHeight*0.42));
+  renderTurntable($("#tt"), s, Math.min(innerWidth*0.36, innerHeight*0.46));
+  const c=s.carousel, free=c.pucks-c.pucks_used;
+  $("#pucks").innerHTML=`<span>${free} of ${c.pucks} pucks free</span>`+(free===0&&up.length?`<span>next drink starts when one is picked up</span>`:"");
   $("#q").innerHTML=up.slice(0,5).map(q=>`<li><span>${q.position}. ${esc(q.guest)}</span><span>${qIcon(q)} ${esc(q.drink)}</span></li>`).join("")||'<li><span class="muted">Nobody waiting</span><span></span></li>';
 }
-const es=new EventSource("/api/events"); es.onmessage=e=>render(JSON.parse(e.data));
+let es=null; function connect(){ es=new EventSource("/api/events"); es.onmessage=e=>render(JSON.parse(e.data)); es.onerror=()=>{es.close();setTimeout(connect,3000);}; }
+connect(); document.addEventListener("visibilitychange",()=>{ if(!document.hidden && es.readyState===2) connect(); });
+document.addEventListener("touchmove",e=>e.preventDefault(),{passive:false});   // no rubber-band scrolling
 setInterval(()=>{$("#qr").src="/qr.png?size=14&t="+Date.now()},600000);
 </script>
 </body>

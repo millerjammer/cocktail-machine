@@ -1,10 +1,11 @@
-"""The machine (v2 carousel): owns the hardware and runs the pipelined scheduler.
+"""The machine (v25 flat turntable): owns the hardware and runs the pipelined scheduler.
 
-Turntable positions (0 = front, counter-clockwise seen from above):
-    0 A  load / pickup     2 B  ice      3 C  pour (8 lines + load cell)     4 D  stir
-    1, 5 transit / drip-off
-Each cycle: every station works on the glass currently under it *concurrently*,
-then - when the interlocks allow - the table indexes one position (60 deg).
+Turntable positions (0 = front, counter-clockwise seen from above; letters = CAD station names):
+    0 S  load / pickup (scale)    3 N  pour (fixed nozzle, scale)    4 B  spin-mix
+    1 D, 2 A, 5 C  waiting / drip-off
+There are exactly 6 cup pucks, one per position, so at most 6 drinks are ever on the table. Everything else waits in
+the queue until a puck comes back empty to S. Each cycle: every station works on the cup currently under it
+*concurrently*, then - when the interlocks allow - the table indexes (one or more 60 deg steps).
 """
 from __future__ import annotations
 
@@ -14,16 +15,17 @@ import time
 from typing import Any, Callable
 
 from .config import drink_emoji, list_profiles, load_recipes
-from .carousel import IceStation, InterlockError, Interlocks, Stirrer, Turntable
+from .carousel import InterlockError, Interlocks, SpinMixer, Turntable
 from .db import Store
 from .events import Broadcaster
-from .hw import Hardware, build_hardware
+from .hw import Hardware, build_hardware, list_serial_ports, pump_outputs
+from .hw.marlin import MarlinError, pyserial_opener
 from .pumps import PourAborted, PumpController, PumpJob
 
 log = logging.getLogger("cocktail.machine")
 
 STOP_OVERHEAD_S = 1.2     # per station visit: sensor checks, scale settle, scheduler hand-off (measured in the sim)
-STIR_SERVO_S = 0.6        # rinse-cup swing out + back (ETA only)
+SPIN_ARM_S = 0.6          # arm engage + park (ETA only)
 LOAD_S = 2.0             # glass placed + IR settle when the guest is already standing at A
 
 
@@ -32,7 +34,7 @@ class Unavailable(Exception):
 
 
 class Machine:
-    STATIONS = ("load", "ice", "pour", "stir")
+    STATIONS = ("load", "pour", "mix")
 
     def __init__(self, cfg: dict[str, Any], recipes: dict[str, Any], store: Store,
                  broadcaster: Broadcaster | None = None, hardware: Hardware | None = None):
@@ -42,24 +44,33 @@ class Machine:
         self.sim = bool(self.mcfg["simulation"])
         self.sim_speed = float(self.mcfg.get("sim_speed", 1.0)) if self.sim else 1.0
         store.seed_pumps(cfg.get("pumps", []))
-        gpios = {p["id"]: p["gpio"] for p in store.list_pumps()}
-        self.hw = hardware or build_hardware(cfg, gpios)
-        self.bank, self.inputs, self.scale, self.indicator = (self.hw.pumps, self.hw.inputs, self.hw.scale,
-                                                              self.hw.indicator)
-        sc = cfg["hardware"].get("scale") or {}
-        for key, scale in (("scale", self.scale), ("ice_scale", self.hw.ice_scale)):
-            if scale is not None:
-                scale.scale_factor = float(store.get_setting(f"{key}_factor", scale.scale_factor))
-                scale.offset = float(store.get_setting(f"{key}_offset", scale.offset))
-        if self.sim and self.hw.ice_scale is not None and store.get_setting("ice_scale_offset") is None:
-            self.hw.ice_scale.offset = getattr(self.hw.ice_scale, "module_g", 0.0)  # sim: pre-tared hopper
-        self.glass_min_g = float(sc.get("glass_min_g", 60))
+        self.hw = hardware or build_hardware(cfg)
+        self.bank, self.inputs, self.indicator = self.hw.pumps, self.hw.inputs, self.hw.indicator
+        self.pump_cfg = {int(p["id"]): dict(p) for p in cfg.get("pumps", [])}
+        self._load_pump_speeds()
         self.car = cfg["carousel"]
-
+        sd = cfg["hardware"].get("scale_defaults") or {}
+        self.glass_min_g = float(sd.get("glass_min_g", 60))
+        self.scale_specs = {int(x["pos"]): dict(x) for x in (cfg["hardware"].get("scales") or [])}
+        for pos, spec in self.scale_specs.items():                 # Admin on/off beats config
+            spec["enabled"] = bool(store.get_setting(f"scale{pos}_enabled", spec.get("enabled", False)))
+            if spec["enabled"]:
+                self.hw.scale_factory(pos)
+        for pos, sc in list(self.hw.scales.items()):
+            if not self.scale_specs.get(pos, {}).get("enabled", True):
+                continue
+            sc.scale_factor = float(store.get_setting(f"scale{pos}_factor", sc.scale_factor))
+            sc.offset = float(store.get_setting(f"scale{pos}_offset", sc.offset))
+        settings = {k: store.get_setting(k) for k in ("tt_steps_per_deg", "tt_home_offset_deg", "tt_offsets_deg",
+                                                      "tt_speed_deg_s", "tt_accel_deg_s2", "spin_park_deg",
+                                                      "spin_engage_deg", "spin_rpm", "spin_reverse_s", "spin_accel")}
         self.il = Interlocks(self.hw)
-        self.tt = Turntable(self.hw, cfg, self.il)
-        self.ice = IceStation(self.hw, cfg, self.il, self.sim_speed)
-        self.stirrer = Stirrer(self.hw, cfg, self.il, self.sim_speed)
+        self.tt = Turntable(self.hw, cfg, self.il, settings)
+        self.mixer = SpinMixer(self.hw, cfg, self.il, self.sim_speed, settings)
+        self.octo_error = ""
+        if self.hw.world is not None and self.hw.extra.get("hybrid"):
+            # hybrid (real Octopus): no simulated physics - the sim view follows the app's commanded table angle
+            self.hw.world.angle_fn = lambda: self.tt.x
         self.ctrl = PumpController(self.bank, concurrency=self.mcfg.get("pour_concurrency", 4),
                                    max_pump_seconds=self.mcfg.get("max_pump_seconds", 150),
                                    sim_speed=self.sim_speed, estop=self.inputs.estop_pressed,
@@ -87,6 +98,7 @@ class Machine:
         self._stop = threading.Event()
         self._last_publish = 0.0
         self._calib: dict[int, float] = {}
+        self._calib_result: dict[int, dict[str, float]] = {}
         self._estop_latched = False
         self._estop_handled = False
         self._home_error = ""
@@ -115,7 +127,6 @@ class Machine:
         self.ctrl.stop_all()
         if self._thread:
             self._thread.join(timeout=10)
-        self.stirrer.wait_rinse(timeout=10)      # let a background spoon rinse finish before the drivers go off
         self.ctrl.close()
         self.hw.close()
 
@@ -136,14 +147,13 @@ class Machine:
         speed = max(0.25, min(float(speed), 50.0))
         self.machine_time()           # bank elapsed time at the old speed
         self.sim_speed = speed
-        self.ice.speed = self.stirrer.speed = speed
+        self.mixer.speed = speed
         self.ctrl.sim_speed = speed
         hw = self.hw
         if hw.world is not None:
             hw.world.sim_speed = speed
-        for ax in (hw.turntable, hw.stir_z):
-            if hasattr(ax, "sim_speed"):
-                ax.sim_speed = speed
+        if hw.fake_marlin is not None:
+            hw.fake_marlin.sim_speed = speed
         self.mcfg["sim_speed"] = speed
         log.info("Simulation speed -> %sx", speed)
         self.publish(force=True)
@@ -157,24 +167,12 @@ class Machine:
             pour = self.estimate_seconds(self.plan(d, pumps=pumps)) + 0.5
         except Unavailable:
             pour = 0.0
-        ic = self.cfg.get("ice", {})
-        ice = 0.0
-        if "ice" in self.stages_for(d):
-            rate = float(ic.get("rate_g_s", 18))
-            duty = float(ic.get("pulse_s", 0.8)) / (float(ic.get("pulse_s", 0.8)) + float(ic.get("settle_s", 0.3)))
-            ice = float(d.get("ice_g", 0)) / max(1e-3, rate * duty) + 1.0
         stages = self.stages_for(d)
-        sc = self.cfg.get("stir", {})
-        stir = stir_station = 0.0
-        if "stir" in stages:
-            zs = float(sc.get("speed_mm_s", 40))
-            # plunge + lift (+ accel ramps) + cup swing; the rinse runs after the spoon is up
-            stir = float(d.get("stir_s", 12)) + 2 * float(sc.get("stir_depth_mm", 190)) / zs + 0.6 + STIR_SERVO_S
-            rinse = (float(sc.get("rinse_fill_s", 2)) + float(sc.get("spin_rinse_s", 2)) + float(sc.get("spin_dry_s", 1))
-                     + 2 * float(sc.get("rinse_depth_mm", 35)) / zs + 0.4)
-            stir_station = stir + rinse          # what the stir station is busy for (throughput)
-            if not sc.get("rinse_async", True):
-                stir = stir_station
+        mix = 0.0
+        if "mix" in stages:
+            n, stroke, feed = self.mixer.plan(self.mix_seconds(d))
+            from .hw.base import move_time
+            mix = n * move_time(stroke, feed / 60.0, self.mixer.accel) + 2 * self.mixer.settle_s + SPIN_ARM_S
         load = float(self.mcfg.get("sim_glass_place_s", LOAD_S)) if self.sim else LOAD_S
         settle = float(self.mcfg.get("glass_settle_s", 1.0))
         pickup = float(self.mcfg.get("sim_pickup_s", 4.0)) if self.sim else float(self.mcfg.get("pickup_est_s", 6.0))
@@ -191,11 +189,17 @@ class Machine:
             else:
                 legs += [1] * k
         moves = sum(self.tt.move_time(k) for k in legs)
-        latency = load + settle + ice + pour + stir + (drip if pour else 0.0) + moves + STOP_OVERHEAD_S * len(legs if express else stages + ["load"])
+        latency = load + settle + pour + mix + (drip if pour else 0.0) + moves + STOP_OVERHEAD_S * len(legs if express else stages + ["load"])
         # throughput: when saturated every glass advances one index per cycle and the slowest station sets the pace;
         # the drink coming round is collected at A before the next glass goes in
-        cost = max(pour, ice, stir_station, load + pickup + settle) + drip + self.tt.move_time(1) + STOP_OVERHEAD_S
-        return {"pour": pour, "ice": ice, "stir": stir, "load": load + pickup, "cost": cost, "latency": latency}
+        cost = max(pour, mix, load + pickup + settle) + drip + self.tt.move_time(1) + STOP_OVERHEAD_S
+        # 6 pucks: a drink can't come back round faster than the table can hold cups - when every puck is busy,
+        # the line moves one drink per (latency / 6) at best
+        cost = max(cost, latency / self.tt.n)
+        return {"pour": pour, "mix": mix, "load": load + pickup, "cost": cost, "latency": latency}
+
+    def mix_seconds(self, d: dict[str, Any]) -> float:
+        return float(d.get("mix_s") or self.cfg.get("spin", {}).get("default_mix_s", 10))
 
     def _calibration(self) -> float:
         """Observed / predicted seconds-per-drink while saturated (1.0 until we have data)."""
@@ -366,6 +370,8 @@ class Machine:
                 remaining -= take
                 if remaining <= 1e-6:
                     break
+        # heavy (syrupy) ingredients first: they sink, the lighter pours land on top and the spin-mix blends them
+        jobs.sort(key=lambda j: -float(self.ingredients.get(j.ingredient, {}).get("density", 1.0)))
         return jobs
 
     def estimate_seconds(self, jobs: list[PumpJob]) -> float:
@@ -377,21 +383,17 @@ class Machine:
         return max(lanes)
 
     def stages_for(self, d: dict[str, Any]) -> list[str]:
-        st = ["load"]
-        if d.get("ice_g", 0) > 0 and self.ice.enabled:
-            st.append("ice")
-        st.append("pour")
-        if d.get("method") == "stir" and self.stirrer.enabled:
-            st.append("stir")
+        st = ["load", "pour"]
+        if d.get("method") == "mix" and self.mixer.enabled:
+            st.append("mix")
         return st
 
     def menu(self) -> list[dict[str, Any]]:
         committed = self._committed_ml()
-        ice_level = self.ice.level_g()
         out = []
         for d in self.drinks.values():
             item = {k: d.get(k) for k in ("id", "name", "description", "colors", "glass", "finish", "tags",
-                                           "method", "ice_g", "stir_s", "emoji", "garnish", "top", "base")}
+                                           "method", "ice_g", "mix_s", "emoji", "garnish", "top", "base")}
             item["ingredients"] = [{"id": i, "name": self.ingredients.get(i, {}).get("name", i), "ml": ml}
                                    for i, ml in d["ingredients"].items()]
             item["total_ml"] = sum(float(v) for v in d["ingredients"].values())
@@ -401,8 +403,6 @@ class Machine:
             vol = item["total_ml"] + sum(t["ml"] for t in tops)
             item["abv"] = round(abv / vol, 1) if vol else 0
             item["stages"] = self.stages_for(d)
-            item["no_ice"] = bool(d.get("ice_g")) and (not self.ice.enabled or self.ice.fault is not None
-                                                        or (ice_level is not None and ice_level < d["ice_g"]))
             try:
                 jobs = self.plan(d, committed)
                 item["available"], item["reason"] = True, ""
@@ -501,7 +501,8 @@ class Machine:
         slots = []
         for s, oid in enumerate(self.slots):
             o = by_id.get(oid) if oid else None
-            slots.append({"slot": s, "position": self.tt.station_of(s), "order_id": oid,
+            pos = self.tt.station_of(s)
+            slots.append({"slot": s, "position": pos, "label": self.tt.labels[pos], "order_id": oid,
                           "guest": o["guest"] if o else None, "drink": o["drink_name"] if o else None,
                           "emoji": drink_emoji(self.drinks.get(o["drink_id"])) if o else None,
                           "status": o["status"] if o else None})
@@ -512,12 +513,14 @@ class Machine:
                         "estop": self.inputs.estop_pressed(), "simulation": self.sim,
                         "menu_profile": self.profile, "theme": self.theme(), "sim_speed": self.sim_speed},
             "carousel": {"index": self.tt.index, "homed": self.tt.homed, "moving": self.tt.moving,
-                         "slots": slots, "stations": dict(self.car["stations"]), "busy": dict(self.station_busy)},
-            "ice": {"level_g": None if self.ice.level_g() is None else round(self.ice.level_g()),
-                    "capacity_g": self.cfg["ice"].get("capacity_g", 1100), "fault": self.ice.fault,
-                    "jams": self.ice.jams, "enabled": self.ice.enabled},
-            "stir": {"homed": self.stirrer.z_homed, "up": self.stirrer.is_up, "z_mm": round(self.stirrer.z_mm, 1),
-                     "busy": self.stirrer.busy, "enabled": self.stirrer.enabled},
+                         "aligned": self.tt.aligned, "slots": slots, "labels": self.tt.labels,
+                         "stations": dict(self.car["stations"]), "busy": dict(self.station_busy),
+                         "pucks": self.tt.n, "pucks_used": sum(1 for x in self.slots if x is not None),
+                         "scales": sorted(p for p, sp in self.scale_specs.items() if sp.get("enabled"))},
+            "mix": {"enabled": self.mixer.enabled, "arm": self.mixer.arm, "spinning": self.mixer.spinning,
+                    "busy": self.mixer.busy, "strokes": self.mixer.strokes},
+            "octopus": {"connected": self.hw.octopus.connected, "killed": self.hw.octopus.killed,
+                        "error": self.hw.octopus.last_error or self.octo_error},
             "interlocks": self.il.rotation_blockers(),
             "alerts": self.alerts[-5:],
             "queue": queue,
@@ -553,12 +556,30 @@ class Machine:
         self.alerts = self.alerts[-20:]
 
     # --------------------------------------------------------------- homing
+    def octopus_connect(self, force: bool = False) -> None:
+        """(Re)connect to Marlin and push our units/limits. Safe to call repeatedly."""
+        oc = self.hw.octopus
+        if oc.connected and not force:
+            return
+        try:
+            oc.connect()
+            self.tt.configure_octopus()
+            self.mixer.configure_octopus()
+            oc.command("M84 S0")                 # never auto-disable: the table must keep holding while spinning
+            for f in self.fan_ports():           # a pump left running by a Pi crash must not restart with the app
+                oc.command(f"M107 P{f}")
+            self.octo_error = ""
+        except MarlinError as exc:
+            self.octo_error = str(exc)
+            raise
+
     def home_all(self) -> None:
-        """Stir Z up first (so the spoon can't hit a glass), then the turntable."""
+        """Park the spin arm first (it must never touch a moving puck), then home the turntable."""
         if self.inputs.estop_pressed():
             raise InterlockError("release the e-stop first")
-        self.hw.stepper_enable.on()
-        self.stirrer.home()
+        self.octopus_connect()
+        self.hw.octopus.command("M17")
+        self.mixer.park()
         self.tt.home()
         # the physical slot <-> order mapping is unknown after a (re)home
         for s, oid in enumerate(self.slots):
@@ -583,11 +604,16 @@ class Machine:
             self._estop_handled = True
             self._estop_latched = True
             self.ctrl.stop_all()
-            self.hw.ice_motor.stop()
-            self.stirrer.stop()
-            self.hw.stepper_enable.off()
-            self.tt.homed = False          # 12 V actuator rail is cut: positions are no longer trusted
-            self.stirrer.z_homed = False
+            self.mixer.spinning = False
+            try:
+                self.hw.octopus.emergency("M410")          # Marlin quick-stop (EMERGENCY_PARSER), then drivers off
+                self.octopus_pumps_off()                   # M410 does NOT stop the fan outputs: stop Octopus pumps
+                if self.hw.octopus.connected:
+                    self.hw.octopus.command("M18", timeout=2.0)
+            except Exception as exc:
+                log.warning("e-stop: Octopus: %s", exc)
+            self.tt.homed = False          # positions are no longer trusted
+            self.mixer.arm = "unknown"
             for o in self.store.orders_with_status("waiting_glass"):
                 self.store.update_order(o["id"], status="queued", message="Paused by e-stop", station="")
             for s, oid in enumerate(self.slots):
@@ -614,12 +640,15 @@ class Machine:
                     time.sleep(0.05)
                     continue
                 self._estop_handled = False
+                if not self.hw.octopus.connected and self.tt.homed:
+                    self.tt.homed = False             # USB dropped / board reset: position is unknown
+                    self._alert("Octopus disconnected - reconnecting and re-homing")
                 if self.maintenance:
                     time.sleep(0.05)
                     continue
-                if not (self.tt.homed and self.stirrer.clear_of_table):
+                if not self.tt.homed or self.mixer.arm != "parked":
                     if self.mcfg.get("auto_home", True) and not self._estop_latched and not self._home_error:
-                        self._set_state("homing", "Homing stir spoon and turntable...")
+                        self._set_state("homing", "Parking the spin arm and homing the turntable...")
                         with self.hw_lock:
                             try:
                                 self.home_all()
@@ -648,8 +677,7 @@ class Machine:
             except Exception:
                 log.exception("scheduler error")
                 self.bank.all_off()
-                self.hw.ice_motor.stop()
-                self.stirrer.stop()
+                self.mixer.stop()
                 time.sleep(0.5)
 
     def _needs(self, oid: int, station: str) -> bool:
@@ -658,12 +686,10 @@ class Machine:
             return False
         d = self.drinks.get(o["drink_id"], {})
         st = self.stage.setdefault(oid, {})
-        if station == "ice":
-            return "ice" in self.stages_for(d) and not st.get("ice")
         if station == "pour":
-            return not st.get("pour") and (st.get("ice") or "ice" not in self.stages_for(d))
-        if station == "stir":
-            return "stir" in self.stages_for(d) and st.get("pour") and not st.get("stir")
+            return not st.get("pour")
+        if station == "mix":
+            return "mix" in self.stages_for(d) and bool(st.get("pour")) and not st.get("mix")
         return False
 
     def _complete(self, oid: int) -> bool:
@@ -691,7 +717,7 @@ class Machine:
         ready_here = self._try_pickup(a_slot)
         # ---- work list
         tasks: list[tuple[str, Callable[[], None]]] = []
-        for st in ("ice", "pour", "stir"):
+        for st in ("pour", "mix"):
             soid = self.slots[at[st]]
             if soid is not None and self._needs(soid, st):
                 tasks.append((st, lambda st=st, soid=soid: self._run_station(st, soid)))
@@ -761,8 +787,8 @@ class Machine:
 
     def _express_k(self) -> int:
         """v2.2 express moves: turn as many indexes as possible in one move, so a glass never stops at a
-        station its recipe doesn't use (wine skips ice/stir, a shaken-style build skips stir) and the finished
-        drink goes straight back to A.  k = smallest distance any glass has to its next stop; an empty slot
+        station its recipe doesn't use (a built drink skips the spin-mix station) and the finished
+        drink goes straight back to S.  k = smallest distance any glass has to its next stop; an empty slot
         counts as wanting A when guests are queued.  With a full table this is 1 (normal pipelining)."""
         n = self.tt.n
         if not self.car.get("express_moves", True):
@@ -842,7 +868,7 @@ class Machine:
                     self._note_ready(oid)
                 elif self._complete(oid):
                     self.store.update_order(oid, station="to_pickup", message="On its way to pickup")
-                elif here in ("ice", "pour", "stir") and self._needs(oid, here):
+                elif here in ("pour", "mix") and self._needs(oid, here):
                     self.store.update_order(oid, station=here)
                 else:
                     self.store.update_order(oid, station="transit")
@@ -858,7 +884,27 @@ class Machine:
                 return False
             self.hw.world.remove_glass("load")
             return True
-        return not self.hw.ir["load"].read()
+        present = self.glass_at("load")
+        if present is not None:
+            return not present
+        # no scale at S: assume the guest took it once the hold time is over
+        arrived = self._arrived.get(oid, 0.0) if oid else 0.0
+        return (time.monotonic() - arrived) * self.sim_speed >= float(self.mcfg.get("pickup_hold_s", 60))
+
+    # ------------------------------------------------------------ scales
+    def scale_at(self, station: str | int):
+        pos = self.car["stations"][station] if isinstance(station, str) else int(station)
+        if not self.scale_specs.get(pos, {}).get("enabled"):
+            return None
+        return self.hw.scales.get(pos)
+
+    def glass_at(self, station: str | int) -> bool | None:
+        """True/False from the load cell at that position, None when it isn't weighed."""
+        sc = self.scale_at(station)
+        if sc is None:
+            return None
+        g = sc.grams()
+        return None if g is None else g >= self.glass_min_g
 
     # ------------------------------------------------------------ stations
     def _load(self, slot: int, others_done: threading.Event) -> None:
@@ -913,10 +959,14 @@ class Machine:
         total = float(self.mcfg.get("glass_wait_timeout_s", 180)) - float(order.get("wait_s") or 0)
         settle = float(self.mcfg.get("glass_settle_s", 1.0)) / sp
         load_wait = float(self.car.get("load_wait_s", 25)) / sp
-        ir = self.hw.ir["load"]
         world = self.hw.world
         t0 = time.monotonic()
-        seen_empty = not ir.read()
+
+        def ir_read() -> bool:
+            v = self.glass_at("load")
+            return bool(v)
+        has_sensor = self.glass_at("load") is not None
+        seen_empty = not ir_read()
         present_since = None
         if not seen_empty:
             if world and world.auto_glass:
@@ -939,8 +989,8 @@ class Machine:
                 return "go"
             if self.inputs.button_pressed() and mode in ("auto", "button"):
                 return "go"
-            if mode == "auto":
-                present = ir.read()
+            if mode == "auto" and has_sensor:
+                present = ir_read()
                 if not present:
                     seen_empty, present_since = True, None
                 elif seen_empty:
@@ -964,34 +1014,21 @@ class Machine:
         self.publish(force=True)
         st = self.stage.setdefault(oid, {})
         stop = lambda: self.inputs.estop_pressed() or self._stop.is_set()  # noqa: E731
-        if station == "ice":
-            if not self.hw.ir["ice"].read():
-                time.sleep(0.5 / self.sim_speed)
-            if not self.hw.ir["ice"].read():
-                st["ice"] = True
-                self._note(oid, "No glass seen at the ice station - skipped ice")
-                return
-            got, msg = self.ice.dispense(float(d["ice_g"]), stop)
-            if stop():
-                return
-            st["ice"] = True
-            self.store.update_order(oid, ice_g=round(got))
-            if msg:
-                self._note(oid, f"Less ice than planned ({round(got)} g): {msg}")
-                self._alert(f"Ice station: {msg}")
-        elif station == "pour":
+        if station == "pour":
             self._pour(oid, d, st)
-        elif station == "stir":
-            if not self.hw.ir["stir"].read():
-                st["stir"] = True
-                self._note(oid, "No glass seen at the stir station - skipped stir")
+        elif station == "mix":
+            present = self.glass_at("mix")
+            if present is False:
+                st["mix"] = True
+                self._note(oid, "No cup seen at the spin-mix station - skipped mixing")
                 return
-            msg = self.stirrer.stir(float(d.get("stir_s", 12)), stop)
+            msg = self.mixer.mix(self.mix_seconds(d), stop)
             if stop():
                 return
-            st["stir"] = True
+            st["mix"] = True
             if msg:
-                self._note(oid, f"Stir: {msg}")
+                self._note(oid, f"Mix: {msg}")
+                self._alert(f"Spin-mix: {msg}")
         self.publish(force=True)
 
     def _note(self, oid: int, msg: str) -> None:
@@ -1006,13 +1043,14 @@ class Machine:
             return
         self.il.check_station()
         baseline = None
-        if self.scale is not None:
-            g = self.scale.grams()
+        scale = self.scale_at("pour")
+        if scale is not None:
+            g = scale.grams()
             if g is not None and g < self.glass_min_g:
                 time.sleep(0.5 / self.sim_speed)
-                g = self.scale.grams()
+                g = scale.grams()
                 if g is not None and g < self.glass_min_g:
-                    self._fail_slot(oid, "No glass on the pour station")
+                    self._fail_slot(oid, "No cup on the pour station")
                     return
             baseline = g
 
@@ -1020,8 +1058,16 @@ class Machine:
             st["pour_frac"] = p
             self.publish()
 
+        mode = str(self.mcfg.get("pour_mode", "auto"))
+        weighed = scale is not None and baseline is not None and mode in ("auto", "weight")
+        st["pour_mode"] = "weight" if weighed else "timed"
         try:
-            dispensed = self.ctrl.run(jobs, progress=on_progress)
+            if weighed:
+                dens = lambda ing: float(self.ingredients.get(ing, {}).get("density", 1.0))  # noqa: E731
+                dispensed = self.ctrl.run_weighed(jobs, lambda: scale.grams(samples=1), progress=on_progress,
+                                                  density=dens, lead_s=float(self.mcfg.get("weight_lead_s", 0.12)))
+            else:
+                dispensed = self.ctrl.run(jobs, progress=on_progress)
         except PourAborted as exc:
             self._fail_slot(oid, f"Pour stopped ({exc}) - see the host")
             return
@@ -1031,9 +1077,9 @@ class Machine:
         st["pour"] = True
         st["pour_frac"] = 1.0
         measured = None
-        if self.scale is not None and baseline is not None:
+        if scale is not None and baseline is not None:
             time.sleep(0.3 / self.sim_speed)
-            g = self.scale.grams()
+            g = scale.grams()
             if g is not None:
                 measured = round(g - baseline, 1)
                 expected = sum(j.ml for j in jobs)
@@ -1046,7 +1092,7 @@ class Machine:
         """Mark failed but keep the glass on its slot; it rides back to A for removal."""
         self.store.update_order(oid, status="ready", station="to_pickup", message=msg)
         st = self.stage.setdefault(oid, {})
-        for k in ("ice", "pour", "stir"):
+        for k in ("pour", "mix"):
             st[k] = True
         st["failed"] = msg
         self._alert(msg)
@@ -1074,6 +1120,71 @@ class Machine:
 
         threading.Thread(target=run, daemon=True, name=f"maint-{name}").start()
 
+    def fan_ports(self) -> list[int]:
+        return sorted(int(o.split(":")[1]) for o in pump_outputs(self.cfg).values() if o.lower().startswith("fan:"))
+
+    def octopus_pumps_off(self) -> None:
+        """Emergency path: unnumbered M106 P<n> S0 for every Octopus fan-port pump (works while a command is pending)."""
+        for f in self.fan_ports():
+            self.hw.octopus.emergency(f"M106 P{f} S0")
+
+    # ------------------------------------------------------- pump speeds (PWM)
+    SPEED_KEYS = ("fast_duty", "slow_duty", "min_start_duty", "slow_ml_per_sec", "slow_finish_ml")
+    SPEED_DEFAULTS = {"fast_duty": 255, "slow_duty": 140, "min_start_duty": 110, "slow_ml_per_sec": None,
+                      "slow_finish_ml": 2.0}
+
+    def _load_pump_speeds(self) -> None:
+        """Pump output specs (config) + speed settings (config seed, DB override) -> bank.speed."""
+        outs = pump_outputs(self.cfg)
+        for pid, spec in outs.items():
+            pc = self.pump_cfg.get(pid, {})
+            sp = {"pwm": spec.split(":")[0].strip().lower() == "fan", "out": spec}
+            for k in self.SPEED_KEYS:
+                v = self.store.get_setting(f"pump{pid}_{k}", pc.get(k, self.SPEED_DEFAULTS[k]))
+                sp[k] = v
+            if sp["slow_ml_per_sec"] is None:
+                p = self.store.get_pump(pid) or {}
+                sp["slow_ml_per_sec"] = round(float(p.get("ml_per_sec") or pc.get("ml_per_sec") or 1.5) * 0.5, 3)
+            self.bank.speed[pid] = sp
+            if pid in self.bank.outputs and not sp["pwm"]:   # on/off pumps are full-speed or off
+                self.bank.speed[pid]["pwm"] = False
+            fl = getattr(self.bank, "flow_ml_s", None)
+            if fl is not None:                     # sim: physical flow of this pump = its calibrated (fast) ml/s
+                p = self.store.get_pump(pid) or {}
+                fl[pid] = float(p.get("ml_per_sec") or pc.get("ml_per_sec") or 1.5)
+
+    def pump_speed_info(self) -> dict[int, dict[str, Any]]:
+        return {pid: dict(sp) for pid, sp in self.bank.speed.items()}
+
+    def pump_speed_settings(self, pump_id: int, **kw: Any) -> dict[str, Any]:
+        sp = self.bank.speed.get(int(pump_id))
+        if sp is None:
+            raise ValueError("no such pump")
+        if not sp.get("pwm"):
+            raise ValueError(f"pump {pump_id} is on/off ({sp.get('out')}) - speed control needs an Octopus fan output")
+        new = dict(sp)
+        for k, v in kw.items():
+            if v is None or k not in self.SPEED_KEYS:
+                continue
+            if k.endswith("duty") or k == "min_start_duty":
+                v = int(round(float(v)))
+                if not 1 <= v <= 255:
+                    raise ValueError(f"{k} must be 1-255")
+            else:
+                v = float(v)
+                if v < 0:
+                    raise ValueError(f"{k} must be >= 0")
+            new[k] = v
+        if new["slow_duty"] > new["fast_duty"]:
+            raise ValueError("slow duty must be <= fast duty")
+        if new["min_start_duty"] > new["slow_duty"]:
+            raise ValueError("minimum start duty must be <= slow duty")
+        for k in self.SPEED_KEYS:
+            self.store.set_setting(f"pump{pump_id}_{k}", new[k])
+        self.bank.speed[int(pump_id)] = new
+        self.publish(force=True)
+        return dict(new)
+
     def _pump(self, pump_id: int) -> dict[str, Any]:
         p = self.store.get_pump(pump_id)
         if not p:
@@ -1085,19 +1196,33 @@ class Machine:
         seconds = max(0.2, min(float(seconds), 30.0))
         self._maint(f"Priming pump {pump_id}", self.ctrl.run_single, pump_id, seconds, p["ml_per_sec"])
 
-    def calibrate_run(self, pump_id: int, seconds: float = 20.0) -> None:
+    def calibrate_run(self, pump_id: int, seconds: float = 20.0, speed: str = "fast") -> None:
         self._pump(pump_id)
         seconds = max(2.0, min(float(seconds), 60.0))
-        self._calib[pump_id] = seconds
-        self._maint(f"Calibrating pump {pump_id} ({seconds:.0f}s)", self.ctrl.run_single, pump_id, seconds, 1.0)
+        self._calib[pump_id] = (seconds, speed)
+        self._maint(f"Calibrating pump {pump_id} ({seconds:.0f}s, {speed})", self.ctrl.run_single, pump_id, seconds,
+                    1.0, speed)
 
-    def calibrate_set(self, pump_id: int, measured_ml: float, seconds: float | None = None) -> dict[str, Any]:
-        seconds = seconds or self._calib.get(pump_id)
+    def calibrate_set(self, pump_id: int, measured_ml: float, seconds: float | None = None,
+                      speed: str | None = None) -> dict[str, Any]:
+        prev = self._calib.get(pump_id)
+        if isinstance(prev, tuple):
+            prev_s, prev_speed = prev
+        else:
+            prev_s, prev_speed = prev, "fast"
+        seconds = seconds or prev_s
+        speed = speed or prev_speed
         if not seconds:
             raise ValueError("Run the calibration pour first (or pass seconds)")
         if measured_ml <= 0:
             raise ValueError("measured_ml must be > 0")
-        return self.store.update_pump(pump_id, ml_per_sec=round(float(measured_ml) / float(seconds), 4))
+        rate = round(float(measured_ml) / float(seconds), 4)
+        if speed == "slow":
+            self.pump_speed_settings(pump_id, slow_ml_per_sec=rate)
+            return self._pump(pump_id) | {"slow_ml_per_sec": rate}
+        r = self.store.update_pump(pump_id, ml_per_sec=rate)
+        self._load_pump_speeds()
+        return r
 
     def clean(self, seconds: float = 20.0) -> None:
         seconds = max(1.0, min(float(seconds), 60.0))
@@ -1108,54 +1233,302 @@ class Machine:
         self._home_error = ""
         self._maint("Homing", self.home_all)
 
-    def admin_jog(self, indexes: int = 0, degrees: float = 0.0) -> None:
-        if indexes and self._in_flight():
-            raise RuntimeError("Glasses are on the turntable - finish or clear them before jogging")
-        steps = int(indexes) * self.tt.steps_per_index or int(round(degrees / 360.0 * self.tt.steps_per_rev))
-        if steps == 0:
+    def _no_cups(self, what: str) -> None:
+        if self._in_flight():
+            raise RuntimeError(f"Cups are on the turntable - finish or clear them before {what}")
+
+    def admin_jog(self, indexes: int = 0, degrees: float = 0.0, steps: int = 0) -> None:
+        """Jog by whole stops (keeps the pipeline mapping), by degrees, or by motor (micro)steps."""
+        if indexes:
+            self._no_cups("jogging")
+            if not self.tt.homed:
+                raise RuntimeError("Home the turntable first")
+            self._maint(f"Jog {indexes} stop(s)", self._jog_index, int(indexes))
             return
-        if indexes and self.tt.homed:
-            self._maint(f"Jog {indexes} index", self.tt.advance, int(indexes))
-        else:
-            self._maint(f"Jog {degrees:.1f} deg", self.tt.jog, steps)
+        deg = float(degrees) or (int(steps) / self.tt.steps_per_deg if steps else 0.0)
+        if not deg:
+            return
+        self._no_cups("jogging")
+        self._maint(f"Jog {deg:+.2f} deg", self._jog_deg, deg)
 
-    def ice_test(self, grams: float) -> None:
-        self._maint(f"Ice test {grams:.0f} g", lambda: self.ice.dispense(float(grams)))
+    def _jog_index(self, k: int) -> None:
+        self.octopus_connect()
+        self.tt.goto((self.tt.index + k) % self.tt.n)
+        self._sync_world()
 
-    def ice_reverse(self, seconds: float = 1.0) -> None:
-        self._maint("Ice auger reverse", self.ice._run, "rev", max(0.1, min(float(seconds), 5.0)))
+    def _jog_deg(self, deg: float) -> None:
+        self.octopus_connect()
+        self.tt.jog_deg(deg)
+        self._sync_world()
 
-    def ice_clear_fault(self) -> None:
-        self.ice.fault = None
+    def _sync_world(self) -> None:
+        if self.hw.world is not None:
+            self.hw.world.sync()
 
-    def ice_tare(self) -> dict[str, Any]:
-        if self.hw.ice_scale is None:
-            raise ValueError("No hopper load cell")
-        self.hw.ice_scale.tare()
-        self.store.set_setting("ice_scale_offset", self.hw.ice_scale.offset)
-        return {"level_g": self.ice.level_g()}
+    def turntable_goto(self, index: int) -> None:
+        self._no_cups("moving the table")
+        self._maint(f"Turntable to stop {index}", lambda: (self.octopus_connect(), self.tt.goto(int(index))))
 
-    def ice_calibrate(self, known_g: float) -> dict[str, Any]:
-        """Known weight in the (tared, empty) hopper -> hopper cell scale factor."""
-        if self.hw.ice_scale is None:
-            raise ValueError("No hopper load cell")
+    def turntable_test(self, pause_s: float = 1.0) -> None:
+        """Index through all 6 stops and back to 0, pausing at each (check alignment by eye)."""
+        self._no_cups("a test lap")
+
+        def run() -> None:
+            self.octopus_connect()
+            if not self.tt.homed:
+                self.home_all()
+            for _ in range(self.tt.n):
+                self.tt.advance(1)
+                self._sync_world()
+                self.publish(force=True)
+                self._sleep(pause_s)
+        self._maint("Turntable test lap", run)
+
+    def turntable_save_offset(self) -> dict[str, Any]:
+        r = self.tt.save_offset_here()
+        self.store.set_setting("tt_offsets_deg", self.tt.offsets)
+        return r | self.tt.settings()
+
+    def turntable_settings(self, **kw: Any) -> dict[str, Any]:
+        """Persist steps/deg, home offset, per-stop offsets, speed, accel. steps/deg is pushed to Marlin (M92)."""
+        if kw.get("steps_per_deg") is not None:
+            v = float(kw["steps_per_deg"])
+            if not 1 <= v <= 1000:
+                raise ValueError("steps per degree must be 1-1000")
+            self.tt.steps_per_deg = v
+            self.store.set_setting("tt_steps_per_deg", v)
+            self.tt.homed = False          # the old position no longer means the same angle
+        if kw.get("home_offset_deg") is not None:
+            self.tt.home_offset = float(kw["home_offset_deg"])
+            self.store.set_setting("tt_home_offset_deg", self.tt.home_offset)
+            self.tt.homed = False
+        if kw.get("offsets_deg") is not None:
+            v = [float(x) for x in kw["offsets_deg"]]
+            if len(v) != self.tt.n or any(abs(x) > 15 for x in v):
+                raise ValueError(f"need {self.tt.n} offsets within +/-15 deg")
+            self.tt.offsets = v
+            self.store.set_setting("tt_offsets_deg", v)
+        if kw.get("speed_deg_s") is not None:
+            self.tt.speed = max(5.0, min(float(kw["speed_deg_s"]), 120.0))
+            self.store.set_setting("tt_speed_deg_s", self.tt.speed)
+        if kw.get("accel_deg_s2") is not None:
+            self.tt.accel = max(10.0, min(float(kw["accel_deg_s2"]), 1000.0))
+            self.store.set_setting("tt_accel_deg_s2", self.tt.accel)
+        if self.hw.octopus.connected:
+            try:
+                self.tt.configure_octopus()
+            except MarlinError as exc:
+                raise ValueError(f"saved, but Octopus refused: {exc}") from exc
+        self.publish(force=True)
+        return self.tt.settings()
+
+    # spin-mix ------------------------------------------------------------
+    def spin_settings(self, **kw: Any) -> dict[str, Any]:
+        m = self.mixer
+        lim = {"park_deg": (0, 180), "engage_deg": (0, 180), "wheel_rpm": (20, 400), "reverse_s": (0.3, 5.0),
+               "accel_deg_s2": (500, 50000)}
+        keys = {"park_deg": ("park_deg", "spin_park_deg"), "engage_deg": ("engage_deg", "spin_engage_deg"),
+                "wheel_rpm": ("rpm", "spin_rpm"), "reverse_s": ("reverse_s", "spin_reverse_s"),
+                "accel_deg_s2": ("accel", "spin_accel")}
+        for k, (attr, skey) in keys.items():
+            if kw.get(k) is not None:
+                lo, hi = lim[k]
+                v = float(kw[k])
+                if not lo <= v <= hi:
+                    raise ValueError(f"{k} must be {lo}-{hi}")
+                setattr(m, attr, v)
+                self.store.set_setting(skey, v)
+        if self.hw.octopus.connected and (kw.get("wheel_rpm") is not None or kw.get("accel_deg_s2") is not None):
+            try:
+                m.configure_octopus()
+            except MarlinError:
+                pass
+        return m.settings()
+
+    def spin_servo(self, deg: float) -> dict[str, Any]:
+        """Live slider: move the arm servo now (refused while the table moves or the bar is busy)."""
+        if self.mixer.busy:
+            raise RuntimeError("spin-mix is running")
+        if not self.hw_lock.acquire(timeout=0.5):
+            raise RuntimeError("Machine is busy - pause the bar first")
         try:
-            self.hw.ice_scale.calibrate(known_g)
-        except RuntimeError as exc:
-            raise ValueError(str(exc)) from exc
-        self.store.set_setting("ice_scale_factor", self.hw.ice_scale.scale_factor)
-        return {"level_g": self.ice.level_g(), "scale_factor": self.hw.ice_scale.scale_factor}
+            self.mixer.servo_test(float(deg))
+        finally:
+            self.hw_lock.release()
+        self.publish(force=True)
+        return {"arm": self.mixer.arm, "deg": deg}
 
-    def stir_test(self, seconds: float = 5.0) -> None:
-        self._maint("Stir test", self.stirrer.stir, max(1.0, min(float(seconds), 30.0)))
+    def spin_park(self) -> None:
+        self._maint("Park spin arm", self.mixer.park)
 
-    def stir_rinse(self) -> None:
-        self._maint("Rinse spoon", self.stirrer.rinse)
+    def spin_test(self, seconds: float = 6.0, rpm: float | None = None, reverse_s: float | None = None,
+                  engage: bool = True) -> None:
+        """Mix test at the station: with engage=False the wheel reverses in free air (arm stays parked)."""
+        seconds = max(1.0, min(float(seconds), 30.0))
+
+        def run() -> None:
+            self.octopus_connect()
+            if engage:
+                if not self.tt.homed:
+                    raise RuntimeError("home the turntable first (the arm only engages at a station)")
+                self.mixer.mix(seconds, rpm=rpm, reverse_s=reverse_s)
+            else:
+                m = self.mixer
+                n, stroke, feed = m.plan(seconds, rpm, reverse_s)
+                oc = self.hw.octopus
+                oc.command("G91")
+                m.spinning = True
+                try:
+                    for i in range(n):
+                        oc.command(f"G1 {m.ax}{(1 if i % 2 == 0 else -1) * stroke:.1f} F{feed:.0f}")
+                    oc.wait_moves(timeout=60)
+                finally:
+                    m.spinning = False
+                    oc.command("G90")
+        self._maint(f"Spin-mix test {seconds:.0f} s", run)
+
+    # servos (any channel) --------------------------------------------------
+    def servo_raw(self, controller: str, channel: int, us: float | None) -> dict[str, Any]:
+        self.hw.servos.raw(controller, int(channel), us)
+        if self.mixer.servo and self.mixer.servo.spec.get("controller") == controller and \
+                int(self.mixer.servo.spec.get("channel", -1)) == int(channel):
+            self.mixer.arm = "manual"           # the arm moved behind the mixer's back: re-park before indexing
+        return self.hw.servos.status()
+
+    # Octopus ---------------------------------------------------------------
+    def octopus_status(self) -> dict[str, Any]:
+        st = self.hw.octopus.status()
+        st["error"] = st["error"] or self.octo_error
+        st["position"] = None
+        st["endstops"] = None
+        return st
+
+    def octopus_query(self) -> dict[str, Any]:
+        st = self.octopus_status()
+        if self.hw.octopus.connected and self.hw_lock.acquire(timeout=0.3):
+            try:
+                st["position"] = self.hw.octopus.position()
+                st["endstops"] = self.hw.octopus.endstops()
+            except MarlinError as exc:
+                st["error"] = str(exc)
+            finally:
+                self.hw_lock.release()
+        return st
+
+    def octopus_send(self, line: str) -> dict[str, Any]:
+        """Admin console: one G-code line. Motion commands are refused while drinks are in flight."""
+        line = line.strip()
+        if not line or len(line) > 96 or "\n" in line:
+            raise ValueError("one G-code line, max 96 characters")
+        code = line.split()[0].upper()
+        if code in ("M112", "M410", "M108"):
+            self.hw.octopus.emergency(code)
+            if code == "M112":
+                self.tt.homed = False
+                self.mixer.arm = "unknown"
+            return {"reply": [], "status": self.octopus_status()}
+        if code[:2] in ("G0", "G1", "G2", "G3") or code in ("G28", "G92"):
+            self._no_cups("sending motion G-code")
+            self.tt.homed = False if code in ("G28", "G92") or code[:2] in ("G0", "G1") else self.tt.homed
+        if not self.hw_lock.acquire(timeout=0.5):
+            raise RuntimeError("Machine is busy - pause the bar first")
+        try:
+            self.octopus_connect()
+            reply = self.hw.octopus.command(line, timeout=30.0)
+        except MarlinError as exc:
+            raise RuntimeError(str(exc)) from exc
+        finally:
+            self.hw_lock.release()
+        return {"reply": reply, "status": self.octopus_status()}
+
+    # ------------------------------------------------ Octopus link choice (sim / real COM port = hybrid)
+    def _sim_capable(self) -> bool:
+        return bool(self.hw.extra.get("sim_capable"))
+
+    def octopus_ports(self) -> dict[str, Any]:
+        """Serial ports on this computer + which Octopus link is in use (Admin -> Octopus)."""
+        return {"ports": list_serial_ports(), "can_switch": self._sim_capable(),
+                "current": self.hw.extra.get("octopus_port") or (self.cfg.get("octopus") or {}).get("port"),
+                "hybrid": bool(self.hw.extra.get("hybrid")), "connected": self.hw.octopus.connected}
+
+    def octopus_use_port(self, port: str | None) -> dict[str, Any]:
+        """Simulation / hybrid only: ``port`` = a real serial port (COM5, /dev/ttyACM0) -> hybrid (real Octopus,
+        simulated MCP23017 pumps, scales, servo); ``port`` None/"simulated" -> back to the simulated Marlin."""
+        if not self._sim_capable():
+            raise ValueError("this machine runs on the real Pi hardware - change octopus.port in config.yaml instead")
+        if self._in_flight():
+            raise RuntimeError("drinks are on the table - wait until they are picked up")
+        port = (port or "").strip()
+        real = bool(port) and port.lower() != "simulated"
+        fake = self.hw.fake_marlin
+        if not self.hw_lock.acquire(timeout=2.0):
+            raise RuntimeError("Machine is busy - pause the bar first")
+        try:
+            oc = self.hw.octopus
+            try:
+                if oc.connected:
+                    for f in self.fan_ports():
+                        oc.command(f"M107 P{f}", timeout=1.0)
+                    oc.command("M400", timeout=5.0)
+            except Exception:
+                pass
+            oc.close()
+            baud = int((self.cfg.get("octopus") or {}).get("baud", 250000))
+            oc.opener = pyserial_opener(port, baud) if real else fake.reopen
+            self.hw.extra["hybrid"] = real
+            self.hw.extra["octopus_port"] = port if real else "simulated"
+            def oct_cmd(line: str) -> None:      # fan-port pumps follow whichever Octopus link is active
+                oc.command(line, timeout=2.0)
+            oct_cmd.connected = lambda: oc.connected   # type: ignore[attr-defined]
+            self.hw.pumps.fan_sender = oct_cmd
+            self.hw.world.angle_fn = (lambda: self.tt.x) if real else fake.table_deg
+            self.tt.homed = False
+            self.mixer.arm = "unknown"
+            try:
+                self.octopus_connect(force=True)
+            except MarlinError as exc:
+                raise RuntimeError(str(exc)) from exc
+        finally:
+            self.hw_lock.release()
+        self.publish(force=True)
+        return self.octopus_ports()
+
+    def octopus_reconnect(self) -> dict[str, Any]:
+        if not self.hw_lock.acquire(timeout=2.0):
+            raise RuntimeError("Machine is busy - pause the bar first")
+        try:
+            self.tt.homed = False
+            self.mixer.arm = "unknown"
+            try:
+                self.octopus_connect(force=True)
+            except MarlinError as exc:
+                raise RuntimeError(str(exc)) from exc
+        finally:
+            self.hw_lock.release()
+        self._home_error = ""
+        self._wake.set()
+        return self.octopus_status()
+
+    # e-stop ----------------------------------------------------------------
+    def soft_estop(self, on: bool = True) -> None:
+        """Admin e-stop: latches like the physical button (pumps off, M410 + M18, re-home needed)."""
+        if on:
+            self.inputs.soft_estop = True
+            self.ctrl.stop_all()
+            self.mixer.stop()
+            try:
+                self.hw.octopus.emergency("M410")
+                self.octopus_pumps_off()
+            except Exception:
+                pass
+        else:
+            self.inputs.soft_estop = False
+        self._wake.set()
+        self.publish(force=True)
 
     def stop_maintenance(self) -> None:
         self.ctrl.stop_all()
-        self.hw.ice_motor.stop()
-        self.stirrer.stop()
+        self.mixer.stop()
 
     def set_paused(self, paused: bool) -> None:
         self.paused = paused
@@ -1182,26 +1555,134 @@ class Machine:
         self.publish(force=True)
         return ok
 
-    # scale
+    # scales (one per station possible) -------------------------------------
+    def scales_info(self) -> list[dict[str, Any]]:
+        out = []
+        for pos in range(self.tt.n):
+            spec = self.scale_specs.get(pos, {})
+            sc = self.hw.scales.get(pos)
+            on = bool(spec.get("enabled"))
+            g = raw = None
+            if on and sc is not None:
+                try:
+                    raw = sc.read_raw()
+                    g = None if raw is None else round((raw - sc.offset) / sc.scale_factor, 1)
+                except Exception:
+                    raw = None
+            role = {v: k for k, v in self.car["stations"].items()}.get(pos, "")
+            out.append({"pos": pos, "label": self.tt.labels[pos], "role": role, "configured": bool(spec),
+                        "enabled": on, "present": sc is not None, "grams": g, "raw": raw,
+                        "scale_factor": sc.scale_factor if sc else None, "offset": sc.offset if sc else None,
+                        "pins": {"dout": spec.get("dout_gpio"), "sck": spec.get("sck_gpio")}})
+        return out
+
+    def _scale(self, pos: int):
+        pos = int(pos)
+        if not self.scale_specs.get(pos, {}).get("enabled"):
+            raise ValueError(f"no enabled scale at position {pos}")
+        sc = self.hw.scales.get(pos)
+        if sc is None:
+            raise ValueError(f"scale at position {pos} is not responding")
+        return sc
+
+    def scale_enable(self, pos: int, enabled: bool) -> list[dict[str, Any]]:
+        pos = int(pos)
+        if pos not in self.scale_specs:
+            if not 0 <= pos < self.tt.n:
+                raise ValueError("bad position")
+            self.scale_specs[pos] = {"pos": pos}
+        self.scale_specs[pos]["enabled"] = bool(enabled)
+        self.store.set_setting(f"scale{pos}_enabled", bool(enabled))
+        if enabled:
+            sc = self.hw.scale_factory(pos)
+            if sc is None:
+                raise ValueError(f"enabled, but the HX711 at position {pos} isn't answering (check DOUT/SCK pins)")
+            sc.scale_factor = float(self.store.get_setting(f"scale{pos}_factor", sc.scale_factor))
+            sc.offset = float(self.store.get_setting(f"scale{pos}_offset", sc.offset))
+        self.publish(force=True)
+        return self.scales_info()
+
+    def scale_tare_pos(self, pos: int) -> list[dict[str, Any]]:
+        sc = self._scale(pos)
+        sc.tare()
+        self.store.set_setting(f"scale{int(pos)}_offset", sc.offset)
+        return self.scales_info()
+
+    def scale_calibrate_pos(self, pos: int, known_g: float) -> list[dict[str, Any]]:
+        sc = self._scale(pos)
+        try:
+            sc.calibrate(known_g)
+        except RuntimeError as exc:
+            raise ValueError(str(exc)) from exc
+        self.store.set_setting(f"scale{int(pos)}_factor", sc.scale_factor)
+        return self.scales_info()
+
+    # v22-compatible single "pour scale" helpers
     def scale_read(self) -> dict[str, Any]:
-        if self.scale is None:
+        sc = self.scale_at("pour")
+        if sc is None:
             return {"enabled": False}
-        return {"enabled": True, "grams": self.scale.grams(), "raw": self.scale.read_raw(),
-                "scale_factor": self.scale.scale_factor, "offset": self.scale.offset}
+        return {"enabled": True, "grams": sc.grams(), "raw": sc.read_raw(),
+                "scale_factor": sc.scale_factor, "offset": sc.offset}
 
     def scale_tare(self) -> dict[str, Any]:
-        if self.scale is None:
-            raise ValueError("No scale")
-        self.scale.tare()
-        self.store.set_setting("scale_offset", self.scale.offset)
+        self.scale_tare_pos(self.car["stations"]["pour"])
         return self.scale_read()
 
     def scale_calibrate(self, known_g: float) -> dict[str, Any]:
-        if self.scale is None:
-            raise ValueError("No scale")
-        try:
-            self.scale.calibrate(known_g)
-        except RuntimeError as exc:
-            raise ValueError(str(exc)) from exc
-        self.store.set_setting("scale_factor", self.scale.scale_factor)
+        self.scale_calibrate_pos(self.car["stations"]["pour"], known_g)
         return self.scale_read()
+
+    # pumps: measure flow on a scale -------------------------------------------
+    def calibrate_weigh(self, pump_id: int, seconds: float = 10.0, pos: int | None = None,
+                        speed: str = "fast") -> None:
+        """Run a pump for `seconds` into the cup on the pour-station scale and set ml/s from the weight gained."""
+        self._pump(pump_id)
+        seconds = max(2.0, min(float(seconds), 60.0))
+        pos = self.car["stations"]["pour"] if pos is None else int(pos)
+        sc = self._scale(pos)
+
+        def run() -> None:
+            g0 = sc.grams()
+            if g0 is None:
+                raise RuntimeError("scale not responding")
+            if g0 < self.glass_min_g and self.hw.world is not None:
+                self.hw.world.place_glass(pos)       # sim: the host puts a cup under the nozzle
+                g0 = sc.grams() or 0.0
+            self.ctrl.run_single(pump_id, seconds, self._pump(pump_id)["ml_per_sec"], speed)
+            self._sleep(0.8)
+            g1 = sc.grams()
+            if g1 is None:
+                raise RuntimeError("scale not responding")
+            p = self._pump(pump_id)
+            dens = float(self.ingredients.get(p["ingredient"] or "", {}).get("density", 1.0))
+            ml = (g1 - g0) / dens
+            if ml <= 0.5:
+                raise RuntimeError(f"pump {pump_id}: no weight gained ({g1 - g0:.1f} g) - is it primed?")
+            if speed == "slow":
+                self.pump_speed_settings(pump_id, slow_ml_per_sec=round(ml / seconds, 4))
+            else:
+                self.store.update_pump(pump_id, ml_per_sec=round(ml / seconds, 4))
+            self._calib_result[pump_id] = {"grams": round(g1 - g0, 1), "ml": round(ml, 1), "seconds": seconds,
+                                           "ml_per_sec": round(ml / seconds, 4), "speed": speed}
+            self._alert(f"Pump {pump_id} ({speed}): {ml:.1f} ml in {seconds:.0f} s -> {ml / seconds:.3f} ml/s saved")
+        self._maint(f"Weigh-calibrating pump {pump_id}", run)
+
+    def run_pump(self, pump_id: int, seconds: float, speed: str = "fast", duty: int | None = None) -> None:
+        """Run a pump N s. PWM pumps: at fast/slow, or at an arbitrary duty (min-start-duty test)."""
+        p = self._pump(pump_id)
+        seconds = max(0.1, min(float(seconds), 60.0))
+        if duty is not None:
+            self._maint(f"Pump {pump_id} for {seconds:.1f} s at duty {duty}", self._run_duty, pump_id, seconds, duty)
+            return
+        self._maint(f"Pump {pump_id} for {seconds:.1f} s ({speed})", self.ctrl.run_single, pump_id, seconds,
+                    p["ml_per_sec"], speed)
+
+    def _run_duty(self, pump_id: int, seconds: float, duty: int) -> None:
+        try:
+            self.bank.set_level(pump_id, int(duty))
+            end = time.monotonic() + seconds / self.sim_speed
+            while time.monotonic() < end and not self.inputs.estop_pressed():
+                time.sleep(0.02)
+        finally:
+            self.bank.set_level(pump_id, 0)

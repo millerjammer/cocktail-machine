@@ -1,10 +1,9 @@
+# Base requirements: everything needed to run the simulator and the tests on a PC (Windows, macOS, Linux).
+# Raspberry Pi hardware libraries (lgpio, gpiozero, smbus2) are imported lazily and listed in requirements-pi.txt.
 fastapi>=0.110
 uvicorn[standard]>=0.29
 pyyaml>=6.0
 qrcode[pil]>=7.4
 pillow>=10.0
 jinja2>=3.1
-smbus2>=0.4        # MCP23017 I/O expander (pure python, fine off-Pi too)
-# Raspberry Pi only (installed from apt as python3-lgpio / python3-gpiozero, venv uses --system-site-packages):
-# gpiozero>=2.0
-# lgpio>=0.2
+pyserial>=3.5      # Octopus (Marlin) USB serial (COMx on Windows) + Pololu Maestro

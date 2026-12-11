@@ -1,23 +1,22 @@
 [Unit]
-Description=Cocktail machine (FastAPI + pump controller)
+Description=Cocktail machine v25 (guest :8000, admin :8001, kiosk :8002; Octopus over USB)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
 User=__USER__
-Group=gpio
 WorkingDirectory=/opt/cocktail/software
 Environment=PYTHONUNBUFFERED=1
 Environment=COCKTAIL_DB=/var/lib/cocktail/cocktail.db
-ExecStart=/opt/cocktail/venv/bin/python -m cocktail --port 80
-# belt & braces: force every pump pin low whenever the service stops or crashes
+# ports come from config.yaml machine.ports (override: COCKTAIL_GUEST_PORT / _ADMIN_PORT / _KIOSK_PORT)
+ExecStart=/opt/cocktail/venv/bin/python -m cocktail
+# belt & braces: pumps off, Octopus quick-stop + steppers off whenever the service stops or crashes
 ExecStopPost=/opt/cocktail/venv/bin/python /opt/cocktail/software/scripts/all_off.py
 Restart=always
 RestartSec=2
-# allow binding port 80 without root
-AmbientCapabilities=CAP_NET_BIND_SERVICE
-SupplementaryGroups=gpio
+# gpio: HX711 lines; i2c: MCP23017 + PCA9685; dialout: Octopus + Maestro USB serial
+SupplementaryGroups=gpio i2c dialout
 StateDirectory=cocktail
 
 [Install]

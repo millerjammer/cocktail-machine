@@ -22,7 +22,7 @@ def test_christmas_menu_loads():
     assert sum("wine" in d.get("base", "") for d in drinks) >= 4
     for d in drinks:
         assert d.get("emoji") and d.get("description"), d["id"]
-        assert d["method"] in ("build", "stir"), d["id"]          # no shaking, ever
+        assert d["method"] in ("build", "mix"), d["id"]           # no shaking, ever (mix = spin-mix at B)
         for t in d.get("top") or []:                                # fizz is hand-poured
             assert t["name"] and 0 < t["ml"] <= 300
 

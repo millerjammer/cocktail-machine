@@ -1,6 +1,8 @@
 # Ingredient catalog + drink recipes (volumes in ml).
-# v2 fields: method: build | stir   ice_g: grams of ice added at station B (0 = none)
-#            stir_s: seconds at station D (method: stir only, 5-30 s)
+# v25 fields: method: build | mix   (mix = spin-mix at station B: the cup is spun back and forth)
+#             mix_s: seconds of spin-mix (method: mix only, 3-30 s; "stir"/"stir_s" are still accepted)
+#             ice_g: ice the guest adds BY HAND with the cup (shown as a guide; the machine has no ice station)
+#             density: optional per ingredient (g/ml, default 1.0) - used when pouring to weight
 # A drink is shown on the menu only if every ingredient is mapped to an enabled
 # pump with enough liquid left. "garnish"/"finish" are shown to the guest.
 title: Classic
@@ -23,7 +25,7 @@ ingredients:
   tequila:         {name: Blanco Tequila,    abv: 40, color: "#f5efc8"}
   triple_sec:      {name: Triple Sec,        abv: 30, color: "#ffd27a"}
   lime_juice:      {name: Fresh Lime Juice,  abv: 0,  color: "#c6e86b"}
-  simple_syrup:    {name: Simple Syrup 1:1,  abv: 0,  color: "#fff4d6"}
+  simple_syrup:    {name: Simple Syrup 1:1,  abv: 0,  color: "#fff4d6", density: 1.25}
   cranberry_juice: {name: Cranberry Juice,   abv: 0,  color: "#c2183c"}
 
 drinks:
@@ -64,9 +66,9 @@ drinks:
     colors: ["#ff9ab0", "#e0457b"]
     glass: Coupe
     ingredients: {vodka: 40, triple_sec: 15, cranberry_juice: 30, lime_juice: 15}
-    method: stir
+    method: mix
     ice_g: 90
-    stir_s: 15
+    mix_s: 15
     finish: Stirred over ice by the machine. Strain into a chilled coupe if you like. Orange twist.
   - id: daiquiri
     name: Daiquiri
@@ -75,9 +77,9 @@ drinks:
     colors: ["#f8f3dc", "#c9e68a"]
     glass: Coupe
     ingredients: {white_rum: 60, lime_juice: 25, simple_syrup: 15}
-    method: stir
+    method: mix
     ice_g: 90
-    stir_s: 15
+    mix_s: 15
     finish: Stirred over ice by the machine. Strain into a coupe or enjoy on the rocks.
   - id: gimlet
     name: Gimlet
@@ -86,9 +88,9 @@ drinks:
     colors: ["#d9f0ea", "#8fd19e"]
     glass: Coupe or rocks
     ingredients: {gin: 60, lime_juice: 22, simple_syrup: 18}
-    method: stir
+    method: mix
     ice_g: 100
-    stir_s: 12
+    mix_s: 12
     finish: Stirred over ice. Lime wheel.
   - id: vodka_gimlet
     name: Vodka Gimlet
@@ -97,9 +99,9 @@ drinks:
     colors: ["#eef6f8", "#a7e3b5"]
     glass: Coupe or rocks
     ingredients: {vodka: 60, lime_juice: 22, simple_syrup: 18}
-    method: stir
+    method: mix
     ice_g: 100
-    stir_s: 12
+    mix_s: 12
     finish: Over ice, lime wheel.
   - id: kamikaze
     name: Kamikaze
@@ -128,9 +130,9 @@ drinks:
     colors: ["#ff8c69", "#a3123a"]
     glass: Highball with ice
     ingredients: {vodka: 15, gin: 15, white_rum: 15, tequila: 15, triple_sec: 15, lime_juice: 20, simple_syrup: 10, cranberry_juice: 60}
-    method: stir
+    method: mix
     ice_g: 150
-    stir_s: 10
+    mix_s: 10
     finish: Lemon wedge.
   - id: vodka_sour
     name: Vodka Sour
@@ -139,9 +141,9 @@ drinks:
     colors: ["#fdf6c3", "#e4ef8a"]
     glass: Rocks
     ingredients: {vodka: 60, lime_juice: 30, simple_syrup: 20}
-    method: stir
+    method: mix
     ice_g: 100
-    stir_s: 12
+    mix_s: 12
     finish: Over ice, cherry if you have one.
   - id: cranberry_lime_cooler
     name: Cranberry Lime Cooler

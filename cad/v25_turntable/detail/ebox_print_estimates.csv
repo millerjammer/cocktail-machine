@@ -1,0 +1,5 @@
+part,qty,x,y,z,flat_roof_mm2,steep_mm2,solid_cm3,g_each,h_each,orientation
+ebox_body,1,276.0,217.5,124.0,972.0,1615.7,641.7,470,12.4,"back plate on the bed, open front up; knuckle holes print horizontal (3.4 / 2.9)"
+ebox_lid,1,269.0,94.0,12.5,163.0,44.8,93.3,71,2.0,"outer face on the bed, standoffs / pegs / knuckles up"
+ebox_psu_cover,1,276.0,118.5,4.0,0.0,0.0,112.5,89,2.4,"flat, vents through"
+ebox_latch,2,12.0,28.0,7.8,0.0,0.0,1.7,1,0.1,"flat, tab up"

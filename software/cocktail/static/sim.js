@@ -16,24 +16,26 @@ document.querySelectorAll("#speed button").forEach(b=>b.onclick=()=>act({action:
 $("#auto").onchange=e=>act({action:"auto_guests",on:e.target.checked});
 $("#estop").onclick=()=>act({action:"estop",on:!(S&&S.estop)});
 $("#empty").onclick=()=>act({action:"empty_bottle",pump:+$("#pumpsel").value});
-fetch("/api/info").then(r=>r.json()).then(i=>{$("#mname").textContent=`${i.name} · simulator`;$("#url").textContent=`Guests scan: ${i.url}`;});
+fetch("/api/info").then(r=>r.json()).then(i=>{$("#mname").textContent=`${i.name} · simulator`;$("#url").textContent=`Guests scan: ${i.url}`;
+  if(i.urls){$("#lguest").href=i.urls.guest;$("#lkiosk").href=i.urls.kiosk;$("#ladmin").href=i.urls.admin;}});
 
 // ---------- turntable drawing
 const R=205, SLOT_R=44;
 const ang=p=>(90-p*60)*Math.PI/180;              // position 0 = front (bottom), CCW seen from above
 const xy=(p,r=R)=>[Math.cos(ang(p))*r, Math.sin(ang(p))*r];
-const ST={load:["A","LOAD · PICKUP"],ice:["B","ICE"],pour:["C","POUR"],stir:["D","STIR"]};
+const ROLE={load:"LOAD · PICKUP",pour:"POUR",mix:"SPIN-MIX"};
 function grad(c){return c&&c.length?c:["#888","#555"];}
 function drawTT(s,pos){
   const t=s.turntable, svg=$("#tt"); let h="";
   h+=`<defs><radialGradient id="tg" cx="50%" cy="45%"><stop offset="0" stop-color="#2a2340"/><stop offset="1" stop-color="#15111f"/></radialGradient>
       <filter id="gl"><feGaussianBlur stdDeviation="4"/></filter></defs>`;
-  // stations (fixed)
-  for(const [name,p] of Object.entries(t.stations)){
-    const [x,y]=xy(p,R), busy=!!(s.busy[name]), [L,lbl]=ST[name]||[name,name];
-    h+=`<circle class="stbox ${busy?"busy":""}" cx="${x}" cy="${y}" r="${SLOT_R+12}"/>`;
-    const [lx,ly]=xy(p,R+80);
-    h+=`<text class="stlbl" x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle">${L} · ${lbl}</text>`;
+  // stations (fixed): all 6 stops, roles on S / N / B, scale pads marked
+  const role={}; for(const [k,v] of Object.entries(t.stations)) role[v]=k;
+  for(let p=0;p<t.n;p++){
+    const [x,y]=xy(p,R), name=role[p], busy=!!(name&&s.busy[name]), sc=s.scales[p]!==undefined;
+    if(name||sc) h+=`<circle class="stbox ${busy?"busy":""}" cx="${x}" cy="${y}" r="${SLOT_R+12}"/>`;
+    const [lx,ly]=xy(p,R+(name==="mix"?100:80));
+    h+=`<text class="stlbl" x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle">${t.labels[p]}${name?" · "+ROLE[name]:""}${sc?" ⚖ "+(s.scales[p]==null?"?":Math.round(s.scales[p])+"g"):""}</text>`;
   }
   h+=`<circle class="ring" r="${R+SLOT_R+4}" fill="url(#tg)"/>`;
   // rotating table
@@ -48,8 +50,6 @@ function drawTT(s,pos){
       h+=`<defs><linearGradient id="lg${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c[0]}"/><stop offset="1" stop-color="${c[1]||c[0]}"/></linearGradient>
           <clipPath id="cp${i}"><path d="M${-gw/2},${-gh/2} L${gw/2},${-gh/2} L${gw/2-5},${gh/2} L${-gw/2+5},${gh/2} Z"/></clipPath></defs>`;
       h+=`<g clip-path="url(#cp${i})"><rect x="${-gw/2}" y="${-gh/2+fy}" width="${gw}" height="${gh-fy}" fill="url(#lg${i})"/>`;
-      const ice=sl.stages_done.includes("ice")?1:0;
-      if(ice) for(let k=0;k<6;k++) h+=`<rect x="${-14+(k%3)*10}" y="${gh/2-10-Math.floor(k/3)*9-Math.min(gh-12,(gh-fy))*0.4}" width="8" height="7" rx="2" fill="#eaf6ffcc"/>`;
       h+=`</g><path class="gl" d="M${-gw/2},${-gh/2} L${gw/2},${-gh/2} L${gw/2-5},${gh/2} L${-gw/2+5},${gh/2} Z"/>`;
       if(sl.emoji) h+=`<text y="-${gh/2+6}" text-anchor="middle" font-size="18">${sl.emoji}</text>`;
     }
@@ -61,19 +61,18 @@ function drawTT(s,pos){
   const anyPump=s.pumps.some(p=>p.on), [px,py]=xy(t.stations.pour,R);
   h+=`<rect x="${px-18}" y="${py-SLOT_R-26}" width="36" height="14" rx="5" fill="#3a3352" stroke="#ffffff30"/>`;
   if(anyPump) for(let k=0;k<3;k++) h+=`<circle class="drip" cx="${px-8+k*8}" cy="${py-SLOT_R-6+((Date.now()/60+k*7)%20)}" r="2.5"/>`;
-  // ice chute
-  const [ix,iy]=xy(t.stations.ice,R);
-  h+=`<rect x="${ix-14}" y="${iy-SLOT_R-26}" width="28" height="14" rx="4" fill="${s.ice.auger==="fwd"?"#9fd3f5":s.ice.auger==="rev"?"#ffb020":"#3a3352"}" stroke="#ffffff30"/>`;
-  // stir spoon
-  const [sx,sy]=xy(t.stations.stir,R);
-  h+=`<circle cx="${sx}" cy="${sy}" r="${6+Math.min(1,s.stir.z_mm/190)*10}" fill="none" stroke="${s.stir.spinning?"#e9c46a":"#cfd6e4"}" stroke-width="3" ${s.stir.spinning?'stroke-dasharray="6 4"':""}/>`;
+  // spin-mix arm + wheel at B
+  const [bx,by]=xy(t.stations.mix,R), [ox,oy]=xy(t.stations.mix,R+SLOT_R+30), eng=s.mix.engaged;
+  const wx=eng?bx+(ox-bx)*0.25:ox, wy=eng?by+(oy-by)*0.25:oy;
+  h+=`<line x1="${ox+(ox-bx)*0.4}" y1="${oy+(oy-by)*0.4}" x2="${wx}" y2="${wy}" stroke="#cfd6e4" stroke-width="5" stroke-linecap="round"/>`;
+  h+=`<circle cx="${wx}" cy="${wy}" r="13" fill="#2a2340" stroke="${s.mix.spinning?"#e9c46a":"#cfd6e4"}" stroke-width="4" ${s.mix.spinning?'stroke-dasharray="5 4"':""}/>`;
   svg.innerHTML=h;
 }
 function render(s){
   // speed / toggles
   document.querySelectorAll("#speed button").forEach(b=>b.classList.toggle("on",+b.dataset.s===s.speed));
   $("#auto").checked=s.auto_guests;
-  $("#hint").textContent=s.auto_guests?"Auto guests ON: simulated guests put glasses down and pick drinks up by themselves. Turn it off to do it with the buttons.":"Auto guests OFF: press “Place glass” when the front slot is waiting, and “Take glass” when a drink is ready.";
+  $("#hint").textContent=s.auto_guests?"Auto guests ON: simulated guests put glasses down and pick drinks up by themselves. Turn it off to do it with the buttons.":"Auto guests OFF: press “Place glass” when the free puck at S is waiting, and “Take glass” when a drink is ready. Only 6 pucks: once all are full, new orders wait for a pickup.";
   const cls={idle:"",paused:"off",estop:"off",needs_home:"off"}[s.state]??"busy";
   $("#state").innerHTML=`<span class="dot ${cls}"></span>${esc(s.state)}`;
   $("#msg").textContent=s.message||"";
@@ -82,13 +81,11 @@ function render(s){
   // bottles
   $("#bottles").innerHTML=s.pumps.map(p=>{const f=p.capacity_ml?p.level_ml/p.capacity_ml:0;return `<div class="bot ${p.on?"on":""} ${f<.15?"low":""}" title="${esc(p.name)}"><div class="b" style="--c:${p.color}"><i style="height:${Math.round(f*100)}%"></i></div><div class="n">${p.id}</div><div>${esc(p.name).slice(0,14)}</div><div>${p.level_ml} ml</div></div>`}).join("");
   const sel=$("#pumpsel"); if(!sel.options.length) sel.innerHTML=s.pumps.map(p=>`<option value="${p.id}">${p.id} · ${esc(p.name)}</option>`).join("");
-  // ice + stir
-  const ic=s.ice, f=ic.level_g==null?0:Math.min(1,ic.level_g/ic.capacity_g);
-  $("#hopfill").style.height=Math.round(f*100)+"%"; $("#hoptxt").textContent=ic.level_g==null?"?":ic.level_g+" g";
-  $(".hopper").classList.toggle("fault",!!ic.fault);
-  $("#iceinfo").innerHTML=`auger: <b>${ic.auger}</b>${ic.fault?` · <b style="color:var(--bad)">${esc(ic.fault)}</b>`:""}${ic.jam_pulses_left?` · jam armed (${ic.jam_pulses_left})`:""}`;
-  const rod=$("#rod"); rod.style.top=(-40+Math.min(1,s.stir.z_mm/190)*60)+"px"; rod.classList.toggle("spin",s.stir.spinning);
-  $("#stirinfo").textContent=`${s.stir.z_mm} mm down${s.stir.spinning?" · spinning":""}${s.stir.rinse?" · rinse":""}`;
+  // spin-mix, scales, octopus
+  const mx=s.mix; $("#mixinfo").innerHTML=`arm: <b>${esc(mx.arm)}</b>${mx.engaged?" (on the puck)":""}<br>wheel: <b>${mx.spinning?"spinning ↺↻":"still"}</b> · ${mx.strokes} strokes`;
+  $("#scaleinfo").innerHTML=Object.entries(s.scales).map(([p,g])=>`${s.turntable.labels[p]}: <b>${g==null?"?":g.toFixed(1)+" g"}</b>`).join("<br>")||"none enabled";
+  const o=s.octopus; $("#octosum").textContent=o.connected?"· connected":(o.killed?"· HALTED":"· disconnected");
+  $("#octolog").textContent=(o.last||[]).join("\n");
   // queue
   fetch("/api/state").then(r=>r.json()).then(snap=>{
     const W={queued:"",waiting_glass:"wait",in_progress:"run",ready:"ready"};
@@ -99,7 +96,7 @@ function render(s){
   $("#kpis").innerHTML=`<div class="kpi"><b>${tp.menu_drinks_per_hour??"–"}</b><span>drinks/h · model, this menu at 1×</span></div>
     <div class="kpi"><b>${tp.observed_drinks_per_hour??"–"}</b><span>drinks/h · observed (${tp.samples} samples, machine time)</span></div>
     <div class="kpi"><b>${fmt(w.eta_s)}</b><span>wait for a new order now${s.speed!==1?" (at "+s.speed+"×)":""}</span></div>
-    <div class="kpi"><b>${w.queue_len}</b><span>waiting · ${w.in_flight} on the table</span></div>`;
+    <div class="kpi"><b>${w.queue_len}</b><span>waiting · ${w.in_flight}/6 pucks on the table</span></div>`;
   $("#batch").innerHTML=(w.batch_hint||[]).map(b=>`<div>🫙 ${esc(b)}</div>`).join("")+(w.busy?`<div>⏳ Busy bar - guests see the wait and the quickest drinks: ${w.quick.map(q=>esc(q.name)).join(", ")}</div>`:"");
 }
 function fmt(s){if(s==null)return"–";if(s<60)return Math.max(0,Math.round(s))+" s";const m=Math.round(s/60);return m<60?`${m} min`:`${Math.floor(m/60)} h ${m%60} min`;}

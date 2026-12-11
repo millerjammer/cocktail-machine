@@ -1,0 +1,64 @@
+// =====================================================================================================
+// Cocktail machine v25 - Marlin Configuration_adv.h DELTAS (on top of stock 2.1.2.x / bugfix-2.1.x)
+// =====================================================================================================
+
+// ---- emergency handling: M112 / M410 / M108 act on arrival, even mid-move or while the queue is full --
++ #define EMERGENCY_PARSER
+// The app sends M410 (quick-stop, Marlin keeps running) on every e-stop / abort, and M112 only from the
+// Admin console. M112 kills Marlin: press the Octopus RESET button, then Admin -> Octopus -> Reconnect.
+
+// ---- steppers stay energised: the table holds its stop while the arm presses the puck --------------
++ #define DEFAULT_STEPPER_TIMEOUT_SEC 0     // (older 2.0.x name: DEFAULT_STEPPER_DEACTIVE_TIME 0)
++ #define DISABLE_IDLE_X false
++ #define DISABLE_IDLE_Y false
+
+// ---- small pumps 5-8 on the Octopus PWM fan ports FAN0-FAN3 (v25.1) ---------------------------------
+// Pumps 5-8 are on FAN0-FAN3, each port jumpered to the onboard 12 V rail (4 A total, <=2 A per port per BIQU; the
+// fan outputs have flyback protection). The app drives them with M106 P<n> S<1-255> (speed) and stops them with
+// M107 P<n> / M106 P<n> S0. Big pumps 1-4 stay on the Pi's MCP23017 -> one 4-channel MOSFET board.
++ #define DIRECT_PIN_CONTROL                // M42 P<pin> S<0|255> I  (I = ignore pin protection on heater outputs)
+// NUM_M106_FANS lives in Configuration.h (see Configuration.h.delta): 4 = FAN0..FAN3 are M106-addressable.
+- //#define E0_AUTO_FAN_PIN  -1               // make sure no extruder/auto fan takes FAN0..FAN3
+- //#define E1_AUTO_FAN_PIN  -1
+- //#define USE_CONTROLLER_FAN               // don't let Marlin take a fan output for a controller fan
+
+// Kickstart: a small DC pump may not start from rest at the slow duty. On every off -> on, Marlin drives the output
+// at full power for 150 ms, then drops to the requested S. 150 ms is long enough to break stiction, short enough that
+// it adds well under 0.1 ml. It also fires on slow-only maintenance runs, so don't use the first ~0.2 s of a slow
+// calibration run; use >= 10 s runs.
++ #define FAN_KICKSTART_TIME 150            // ms (100-200)
++ #define FAN_KICKSTART_POWER 255
+
+// FAN_MIN_PWM / FAN_MAX_PWM stay UNDEFINED: they re-scale M106 S into a sub-range (S1 would no longer be ~0 %),
+// which would make the app's per-pump duty settings non-linear. The minimum start duty is enforced by the app
+// instead (Admin -> Pumps -> "min start duty", per pump).
+- //#define FAN_MIN_PWM 50
+- //#define FAN_MAX_PWM 128
+
+// PWM frequency: 20 kHz = above hearing (no whine from the small pumps' motors), and lower MOSFET switching loss than
+// 31 kHz. The STM32 non-AVR default would be 1 kHz (audible). VERIFY: on STM32, FAST_PWM_FAN only works on pins that
+// are on a hardware PWM timer; a pin without one is switched on/off (on when S >= 128). Check each FAN port with a
+// scope (or listen at S128) after flashing; if a port only turns on/off, wire that pump to a port that PWMs, or accept
+// on/off for it (fast_duty = slow_duty = 255 in Admin).
++ #define FAST_PWM_FAN
++ #define FAST_PWM_FAN_FREQUENCY 20000      // Hz
+
+// Heater outputs as switched 12/24 V (MOSFET, higher current than the fan outputs) - use with M42 ... I:
+//   HE0 PA2 -> pin 2,  HE1 PA3 -> pin 3,  HE2 PB10 -> pin 26,  HE3 PB11 -> pin 27,  BED PA1 -> pin 1
+//   (STM32 Marlin pin number = port_index*16 + pin: PA=0, PB=16, PC=32, PD=48, PE=64 ...)
+
+// ---- serial robustness ------------------------------------------------------------------------------
++ #define BUFSIZE 8
++ #define TX_BUFFER_SIZE 64
++ #define RX_BUFFER_SIZE 1024
++ #define SERIAL_OVERRUN_PROTECTION
++ #define ADVANCED_OK                       // "ok N12 P7 B3" (the app accepts plain ok and ok-with-args)
++ #define M114_DETAIL                       // M114 D for debugging step counts
++ #define REPORT_FAN_CHANGE
+
+// ---- things to turn OFF ----------------------------------------------------------------------------
+- //#define LIN_ADVANCE
+- //#define ARC_SUPPORT                      // G2/G3 not used
+- //#define BABYSTEPPING
+- //#define POWER_LOSS_RECOVERY
+- //#define FILAMENT_RUNOUT_SENSOR           // (Configuration.h) E0DET..E3DET pins stay free

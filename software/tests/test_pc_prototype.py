@@ -18,9 +18,11 @@ def test_sim_page_and_state(app_client):
     assert c.get("/static/sim.js").status_code == 200
     s = c.get("/api/sim/state").json()
     assert s["turntable"]["n"] == 6 and len(s["slots"]) == 6
-    assert set(s["turntable"]["stations"]) == {"load", "ice", "pour", "stir"}
+    assert s["turntable"]["stations"] == {"load": 0, "pour": 3, "mix": 4}
+    assert s["turntable"]["labels"] == ["S", "D", "A", "N", "B", "C"]
     assert s["pumps"] and {"level_ml", "capacity_ml", "on"} <= set(s["pumps"][0])
-    assert s["ice"]["level_g"] > 0 and "throughput" in s and "wait" in s
+    assert set(s["scales"]) == {0, 3} or set(s["scales"]) == {"0", "3"}       # 2 weighed stations by default
+    assert s["mix"]["arm"] in ("unknown", "parked") and "throughput" in s and "wait" in s
 
 
 def test_sim_actions_need_pin(app_client):
@@ -42,7 +44,7 @@ def test_sim_speed_control(app_client):
 def test_manual_glass_place_and_remove(app_client):
     c = app_client
     sim(c, "auto_guests", on=False)
-    wait_for(lambda: not c.get("/api/sim/state").json()["turntable"]["moving"])
+    wait_for(lambda: c.get("/healthz").json()["state"] == "idle")
 
     def front_glass():
         s = c.get("/api/sim/state").json()
@@ -57,16 +59,19 @@ def test_manual_glass_place_and_remove(app_client):
     assert not front_glass()
 
 
-def test_estop_and_ice_jam_and_refill(app_client):
+def test_estop_and_octopus_unplug_recovery(app_client):
     c = app_client
+    wait_for(lambda: c.get("/healthz").json()["state"] == "idle")
     sim(c, "estop", on=True)
     wait_for(lambda: c.get("/api/sim/state").json()["estop"])
+    wait_for(lambda: c.get("/healthz").json()["state"] == "estop")
     sim(c, "estop", on=False)
     wait_for(lambda: not c.get("/api/sim/state").json()["estop"])
-    sim(c, "ice_jam", value=2)
-    assert c.get("/api/sim/state").json()["ice"]["jam_pulses_left"] == 2
-    sim(c, "refill_ice")
-    assert c.get("/api/sim/state").json()["ice"]["fault"] in (None, "")
+    sim(c, "home")
+    wait_for(lambda: c.get("/healthz").json()["state"] == "idle", timeout=20)
+    sim(c, "octopus_unplug")                       # USB pulled: the loop notices, reconnects and re-homes
+    wait_for(lambda: c.get("/api/state").json()["octopus"]["connected"]
+             and c.get("/healthz").json()["state"] == "idle", timeout=20)
 
 
 def test_empty_bottle_makes_drink_unavailable(app_client):

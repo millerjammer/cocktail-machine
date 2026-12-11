@@ -1,5 +1,13 @@
 # Miller Mixology v2.2: QR-ordered cocktail machine with turntable, ice and stir (+ Christmas menu, ≤90 s drinks)
 
+> **v25 software update (Dec 2026):** the software and firmware now target the **v25 hardware**: a flat 6-puck
+> turntable (17HS4401, 6:1 GT2) with **spin-mix at station B** (servo arm + 17HE08 wheel, reversing agitation). There is
+> no ice station and no stir spoon (ice goes in by hand), and a **BTT Octopus V1.1 running Marlin** (A4988) drives the
+> steppers over USB from the Pi. Big pumps run through an MCP23017 and one MOSFET board, small pumps on the Octopus PWM fan ports FAN0–FAN3, the servo through a PCA9685 / Maestro,
+> and 2 of up to 6 HX711 scales are on (S + N). The app listens on three ports: guest 8000 (QR), admin 8001, kiosk 8002
+> (iPad). Start with `software/README.md`, `firmware/README.md` and `docs/WIRING.md`. The v2.x text below describes the
+> earlier ice/stir design and its history.
+
 A **Raspberry Pi** cocktail bar that pipelines drinks around an **indexed turntable**: guests put a glass at the front,
 the table carries it to an **ice station** (auger + weight metering), the **pour station** (8 food-grade peristaltic
 pumps) and a **stir station** (lifting, spinning stainless spoon with a rinse cup), then back to the front for pickup.

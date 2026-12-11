@@ -1,0 +1,5 @@
+part,qty,x,y,z,flat_roof_mm2,steep_mm2,solid_cm3,g_each,h_each,orientation
+ebox_lower_rev5,1,276.0,212.0,28.0,329.6,200.7,215.0,153,4.1,"floor on the bed, hinge knuckles / ears / pillars up, no supports (holes print as vertical round bores)"
+ebox_upper_rev5,1,276.0,194.5,120.0,903.1,1241.3,568.9,417,11.1,"back plate on the bed, open front up, same orientation as the rev4 body"
+ebox_psu_cover_rev4,1,269.4,115.2,4.0,0.0,0.0,105.9,85,2.3,unchanged rev4 part
+ebox_latch_rev4,2,12.0,26.0,7.8,0.0,0.0,1.7,1,0.1,unchanged rev4 part
