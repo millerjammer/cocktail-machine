@@ -34,6 +34,8 @@ def test_christmas_loadout_is_8_still_bottles_and_covers_every_drink():
     fizz = ("prosecco", "champagne", "soda", "ginger_beer", "tonic", "cava")
     assert not any(f in ing for ing in lo.values() for f in fizz)
     for d in r["drinks"]:
+        if d.get("optional_bottle"):
+            continue
         assert set(d["ingredients"]) <= set(lo.values()), d["id"]
     # mocktails must not contain alcohol
     for d in r["drinks"]:
@@ -64,7 +66,8 @@ def test_switch_menu_apply_loadout_and_theme(app_client):
     assert c.post("/api/orders", json={"name": "Ann", "drink_id": "frosty_mulled_wine"}).status_code == 400
     assert c.post("/api/admin/menu/loadout", headers=ADMIN).json()["loadout_applied"]
     menu = {d["id"]: d for d in c.get("/api/menu").json()["drinks"]}
-    assert all(d["available"] for d in menu.values())
+    assert all(d["available"] for k, d in menu.items() if k != "water")      # water needs its own pump
+    assert not menu["water"]["available"]
     snap = c.get("/api/admin/status", headers=ADMIN).json()
     assert snap["machine"]["menu_profile"] == "christmas" and snap["machine"]["theme"] == "christmas"
     assert c.get("/api/info").json()["theme"] == "christmas"
@@ -98,7 +101,7 @@ def test_every_recipe_has_emoji_and_only_uses_configured_ingredients():
         for d in raw["drinks"]:
             assert d.get("emoji") and str(d["emoji"]).strip(), f"{p['id']}:{d['id']} missing emoji"
             assert set(d["ingredients"]) <= catalog, f"{p['id']}:{d['id']} unknown ingredient"
-            if loadout:
+            if loadout and not d.get("optional_bottle"):
                 assert set(d["ingredients"]) <= loadout, f"{p['id']}:{d['id']} not in loadout"
             emojis.append(str(d["emoji"]).strip())
         assert len(emojis) == len(set(emojis)), f"{p['id']} has duplicate emojis: {emojis}"

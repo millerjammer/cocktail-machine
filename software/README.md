@@ -184,9 +184,12 @@ waiting → re-queued, then Admin → Home.
 | `GET /api/admin/octopus` · `POST /api/admin/octopus/send {line}` · `/reconnect` | admin | Marlin console |
 | `GET /api/sim/state` · `POST /api/sim/action` | admin (sim only) | simulator |
 | `/api/admin/menu`, `/menu/profile`, `/menu/loadout`, `/menu/theme` | admin | menus |
+| `GET/POST /api/admin/recipes`, `PUT/DELETE /recipes/{id}`, `POST /recipes/{id}/hidden`, `/recipes-restore`, `POST/DELETE /api/admin/ingredients` | admin | recipe editor (stored in the DB) |
 Admin calls need the `X-Admin-Pin` header.
 
 ## Adding drinks / ingredients
+**Admin → Recipes** adds, edits, hides and deletes drinks (and adds catalog ingredients). Those edits live in the database (`data/cocktail.db`, settings key `recipe_overlay`) and are layered over the YAML, so `git pull` never overwrites them and a deleted built-in stays deleted until you press Restore. Water is in the catalog (`optional_bottle`): put it on a pump in Admin → Pumps to enable the Water drink.
+
 `recipes.yaml` is the *classic* menu; `recipes_<name>.yaml` adds profiles (switch in Admin → Menu). Volumes in ml;
 `method: build` or `mix` with `mix_s` (3-30 s; v22's `stir`/`stir_s` still load as mix). `ice_g` is shown to the guest as
 the ice to put in by hand. Set `density` on syrups for exact weighed pours. Fizzy toppers are `top:` (hand-poured), never pumped.

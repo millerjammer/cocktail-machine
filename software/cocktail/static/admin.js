@@ -85,6 +85,7 @@ function render(){
     $("#toppers").innerHTML=mi.hand_toppers?.length?"🫧 Hand-poured toppers at the pickup spot: "+mi.hand_toppers.map(t=>`<b>${esc(t.name)}</b>`).join(", "):"";
     $("#menudrinks").innerHTML=(mi.drinks||[]).map(x=>`<span class="tag">${x.emoji||"🍹"} ${esc(x.name)}</span>`).join(" ");
   }
+  renderRecipes(d.recipes);
   $("#served").textContent=`· ${d.stats.served} served · ${c.pucks_used}/6 pucks in use`;
   $("#queue").innerHTML=d.queue.map(q=>`<tr><td>${q.id}</td><td>${esc(q.guest)}</td><td>${q.emoji?q.emoji+" ":""}${esc(q.drink)}</td><td>${q.status}${q.station?" · "+q.station:""}${q.status==="in_progress"?" "+Math.round(q.progress*100)+"%":""}${q.slot!=null?` <span class="muted">(puck ${q.slot+1})</span>`:""}</td>
     <td style="text-align:right">${q.status==="waiting_glass"?`<button class="sbtn" data-go="${q.id}">Go</button> `:""}${q.status!=="ready"?`<button class="sbtn" data-cancel="${q.id}">${q.status==="in_progress"?"Abort":"Cancel"}</button>`:""}</td></tr>`).join("")||`<tr><td colspan=5 class="muted">Queue empty</td></tr>`;
@@ -207,6 +208,56 @@ $("#clean").onclick=()=>act("/api/admin/clean",{seconds:+$("#cleansec").value},"
 $("#menuswitch").onclick=()=>act("/api/admin/menu/profile",{profile:$("#menuprof").value},"Menu switched");
 $("#menutheme").onchange=()=>act("/api/admin/menu/theme",{mode:$("#menutheme").value},"Theme updated");
 $("#applyload").onclick=()=>confirm("Bottles physically swapped to this menu's loadout?")&&act("/api/admin/menu/loadout",null,"Pumps mapped to loadout");
+
+// ---------------------------------------------------------------- recipe editor
+let recEditing=null;   // null = closed, "" = new drink, id = editing
+function renderRecipes(r){
+  if(!r) return;
+  $("#recsum").textContent=`· ${r.drinks.length} drinks, ${r.drinks.filter(x=>x.hidden).length} hidden`;
+  $("#recipes").innerHTML=r.drinks.map(x=>`<tr class="${x.hidden?"muted":""}"><td><b>${esc(x.emoji)} ${esc(x.name)}</b><div class="small muted">${x.source==="custom"?"your drink":x.source==="edited"?"built-in, edited":"built-in"}${x.available?"":" · ⚠️ "+esc(x.reason)}</div></td>
+    <td class="small">${Object.entries(x.ingredients).map(([k,v])=>esc((r.ingredients.find(i=>i.id===k)||{name:k}).name)+" "+v+" ml").join(", ")}</td>
+    <td class="small">${x.spin?"spin "+x.mix_s+" s":"no spin"} · ice ${x.ice_g} g</td>
+    <td>${x.hidden?"hidden":"shown"}</td>
+    <td class="row-gap"><button class="sbtn" data-redit="${x.id}">Edit</button><button class="sbtn" data-rhide="${x.id}" data-to="${x.hidden?0:1}">${x.hidden?"Show":"Hide"}</button><button class="sbtn" data-rdel="${x.id}">Delete</button></td></tr>`).join("");
+  $("#recremoved").innerHTML=r.removed.length?"Removed built-in drinks: "+r.removed.map(x=>`${esc(x.name)} <button class="sbtn" data-rrestore="${x.id}">Restore</button>`).join(" ")+` <button class="sbtn" data-rrestore="">Restore all built-ins</button>`:"";
+  $("#ingtags").innerHTML=r.ingredients.map(i=>`<span class="tag">${esc(i.name)}${i.pumps.length?" · pump "+i.pumps.join(","):""}${i.custom&&!i.used_by&&!i.pumps.length?` <a href="#" data-idel="${i.id}">remove</a>`:""}</span>`).join(" ");
+  $$("[data-redit]").forEach(b=>b.onclick=()=>openRecForm(b.dataset.redit));
+  $$("[data-rhide]").forEach(b=>b.onclick=()=>act("/api/admin/recipes/"+b.dataset.rhide+"/hidden",{hidden:b.dataset.to==="1"},b.dataset.to==="1"?"Hidden from the menu":"Shown on the menu"));
+  $$("[data-rdel]").forEach(b=>b.onclick=()=>{const d=r.drinks.find(x=>x.id===b.dataset.rdel); if(confirm("Delete "+d.name+"?"+(d.source==="custom"?"":" (a built-in drink stays deleted; you can restore it below)"))) recCall("DELETE","/api/admin/recipes/"+d.id,null,"Drink deleted");});
+  $$("[data-rrestore]").forEach(b=>b.onclick=()=>act("/api/admin/recipes-restore",{id:b.dataset.rrestore||null},"Restored"));
+  $$("[data-idel]").forEach(a=>a.onclick=e=>{e.preventDefault();recCall("DELETE","/api/admin/ingredients/"+a.dataset.idel,null,"Ingredient removed");});
+}
+function recCall(method,path,body,msg){ return api(path,method,body).then(r=>{msg&&toast(msg);refresh();return r;}).catch(e=>{toast(e.message,true);}); }
+function recRow(ing="",ml=""){
+  const opts=(data?.recipes?.ingredients||[]).map(i=>`<option value="${i.id}" ${i.id===ing?"selected":""}>${esc(i.name)}${i.pumps.length?"":" (no pump)"}</option>`).join("");
+  const row=document.createElement("div"); row.className="row-gap r_row"; row.style.margin="4px 0";
+  row.innerHTML=`<select class="r_ing" style="width:auto;min-width:160px">${opts}</select><input class="num r_ml" type="number" min="0" max="500" step="1" value="${ml}" placeholder="ml"> ml <button class="sbtn r_rm" type="button">✕</button>`;
+  row.querySelector(".r_rm").onclick=()=>row.remove();
+  $("#r_ings").appendChild(row);
+}
+function openRecForm(id){
+  const r=data?.recipes; if(!r) return;
+  const d=id?r.drinks.find(x=>x.id===id):null; recEditing=id||"";
+  $("#recformtitle").textContent=d?"Edit "+d.name:"New drink";
+  $("#r_name").value=d?d.name:""; $("#r_emoji").value=d?d.emoji:""; $("#r_desc").value=d?d.description:"";
+  $("#r_glass").value=d?d.glass:""; $("#r_finish").value=d?(d.finish||d.garnish):"";
+  $("#r_ice").value=d?d.ice_g:0; $("#r_mixs").value=d&&d.spin?d.mix_s:10; $("#r_spin").checked=!!(d&&d.spin);
+  $("#r_ings").innerHTML=""; const ents=d?Object.entries(d.ingredients):[]; (ents.length?ents:[["",""]]).forEach(([k,v])=>recRow(k,v));
+  $("#recform").hidden=false; $("#recform").scrollIntoView({behavior:"smooth",block:"nearest"});
+}
+$("#recnew").onclick=()=>openRecForm("");
+$("#r_addrow").onclick=()=>recRow();
+$("#r_cancel").onclick=()=>{recEditing=null;$("#recform").hidden=true;};
+$("#r_save").onclick=()=>{
+  const ings={}; $$("#r_ings .r_row").forEach(row=>{const k=row.querySelector(".r_ing").value, v=+row.querySelector(".r_ml").value; if(k&&v>0) ings[k]=(ings[k]||0)+v;});
+  const d=recEditing?data.recipes.drinks.find(x=>x.id===recEditing):null;
+  const note=$("#r_finish").value, onGarnish=!!(d&&d.garnish&&!d.finish);
+  const body={name:$("#r_name").value,emoji:$("#r_emoji").value,description:$("#r_desc").value,glass:$("#r_glass").value,
+    finish:onGarnish?"":note,garnish:onGarnish?note:(d?d.garnish:""),ingredients:ings,spin:$("#r_spin").checked,
+    mix_s:+$("#r_mixs").value||null,ice_g:+$("#r_ice").value||0};
+  recCall(recEditing?"PUT":"POST",recEditing?"/api/admin/recipes/"+recEditing:"/api/admin/recipes",body,"Drink saved").then(r=>{ if(r){recEditing=null;$("#recform").hidden=true;} });
+};
+$("#i_add").onclick=()=>recCall("POST","/api/admin/ingredients",{name:$("#i_name").value,abv:+$("#i_abv").value||0},"Ingredient added").then(r=>{ if(r){$("#i_name").value="";$("#i_abv").value=0;} });
 async function refresh(){ try{ data=await api("/api/admin/status"); render(); }catch(e){} }
 async function scalesTick(){ if(document.hidden||!data) return; try{ renderScales(await api("/api/admin/scales")); }catch(e){} }
 function start(){ $("#login").hidden=true; $("#app").hidden=false; refresh(); loadOctoPorts();

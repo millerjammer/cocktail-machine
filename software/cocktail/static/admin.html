@@ -27,7 +27,7 @@
     </div>
     <nav class="nav">
       <a href="#p-machine">Machine</a><a href="#p-tt">Turntable</a><a href="#p-spin">Spin-mix</a><a href="#p-scales">Scales</a>
-      <a href="#p-pumps">Pumps</a><a href="#p-servo">Servos</a><a href="#p-octo">Octopus</a><a href="#p-menu">Menu</a><a href="#p-queue">Queue</a><a href="#p-clean">Cleaning</a>
+      <a href="#p-pumps">Pumps</a><a href="#p-servo">Servos</a><a href="#p-octo">Octopus</a><a href="#p-menu">Menu</a><a href="#p-recipes">Recipes</a><a href="#p-queue">Queue</a><a href="#p-clean">Cleaning</a>
     </nav>
 
     <div class="panel" id="p-machine">
@@ -172,6 +172,43 @@
       <button class="sbtn" id="applyload">Apply loadout (after swapping bottles)</button>
       <p class="small muted" id="toppers"></p>
       <div id="menudrinks" class="row-gap" style="flex-wrap:wrap;margin-top:8px"></div>
+    </div>
+
+    <div class="panel" id="p-recipes">
+      <h2>Recipes <span class="muted small" id="recsum"></span></h2>
+      <div class="row-gap"><button class="sbtn" id="recnew">➕ New drink</button>
+        <span class="small muted">Edits are saved in the machine's database, so a software update (git pull) never overwrites them.</span></div>
+      <div style="overflow-x:auto"><table style="margin-top:8px"><thead><tr><th>Drink</th><th>Ingredients</th><th>Steps</th><th>On menu</th><th></th></tr></thead><tbody id="recipes"></tbody></table></div>
+      <div id="recform" class="panel" hidden style="margin-top:10px">
+        <h3 id="recformtitle" style="margin:0 0 6px">New drink</h3>
+        <div class="fields">
+          <label class="field">Name<input id="r_name" maxlength="40" placeholder="Moscow Mule"></label>
+          <label class="field">Emoji<input id="r_emoji" maxlength="8" placeholder="🍹"></label>
+        </div>
+        <label class="field">Description<input id="r_desc" maxlength="200" placeholder="Shown to guests"></label>
+        <div class="fields">
+          <label class="field">Glass<input id="r_glass" maxlength="60" placeholder="Rocks"></label>
+          <label class="field">Finish / garnish note<input id="r_finish" maxlength="120" placeholder="Lime wedge"></label>
+        </div>
+        <div class="small muted" style="margin-top:6px"><b>Ingredients</b> (ml each; only bottles already assigned to a pump can be poured)</div>
+        <div id="r_ings"></div>
+        <div class="row-gap"><button class="sbtn" id="r_addrow">➕ Add ingredient</button></div>
+        <div class="fields">
+          <label class="field">Ice to add by hand (g)<input id="r_ice" type="number" min="0" max="400" step="10" value="0"></label>
+          <label class="field">Spin-mix seconds<input id="r_mixs" type="number" min="3" max="30" step="1" value="10"></label>
+        </div>
+        <label class="small"><input type="checkbox" id="r_spin" style="width:auto"> Spin-mix after pouring (needs the Spin-mix station enabled)</label>
+        <div class="row-gap" style="margin-top:10px"><button class="sbtn" id="r_save">💾 Save drink</button><button class="sbtn" id="r_cancel">Cancel</button></div>
+      </div>
+      <p class="small muted" id="recremoved"></p>
+      <h3 style="margin:12px 0 4px">Ingredient catalog</h3>
+      <div id="ingtags" class="row-gap" style="flex-wrap:wrap"></div>
+      <div class="fields">
+        <label class="field">New ingredient name<input id="i_name" maxlength="32" placeholder="Tonic water"></label>
+        <label class="field">ABV %<input id="i_abv" type="number" min="0" max="100" step="0.5" value="0"></label>
+      </div>
+      <div class="row-gap"><button class="sbtn" id="i_add">➕ Add ingredient</button>
+        <span class="small muted">Then pick it for a pump in Pumps → Bottle. Water is already in the catalog: assign it to a pump to enable the Water drink.</span></div>
     </div>
 
     <div class="panel" id="p-queue">

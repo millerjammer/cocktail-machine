@@ -14,7 +14,7 @@ from cocktail.qr import qr_png, wifi_payload
 
 def test_recipes_valid_and_twelve():
     r = load_recipes()
-    assert len(r["drinks"]) == 12
+    assert len(r["drinks"]) == 13
     validate_recipes(r)
 
 
@@ -27,6 +27,8 @@ def test_every_drink_makeable_with_default_bottles():
     cfg = load_config()
     loaded = {p["ingredient"] for p in cfg["pumps"]}
     for d in load_recipes()["drinks"]:
+        if d.get("optional_bottle"):          # Water: loaded on demand (Admin -> Pumps), not part of the default bottles
+            continue
         assert set(d["ingredients"]) <= loaded, d["id"]
 
 

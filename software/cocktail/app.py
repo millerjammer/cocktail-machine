@@ -147,6 +147,34 @@ class CupIn(BaseModel):
     learn_pos: int | None = Field(default=None, ge=0, le=5)         # take puck_g from the scale at this stop
 
 
+class RecipeIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    emoji: str = Field(default="", max_length=8)
+    description: str = Field(default="", max_length=200)
+    glass: str = Field(default="", max_length=60)
+    finish: str = Field(default="", max_length=120)
+    garnish: str = Field(default="", max_length=120)
+    ingredients: dict[str, float] = Field(default_factory=dict)      # ingredient id -> ml
+    spin: bool = False                                              # spin-mix at B after the pour
+    mix_s: float | None = Field(default=None, ge=0, le=60)
+    ice_g: float = Field(default=0, ge=0, le=400)                   # ice added by hand with the cup (guide)
+
+
+class HiddenIn(BaseModel):
+    hidden: bool
+
+
+class RestoreIn(BaseModel):
+    id: str | None = None
+
+
+class IngredientIn(BaseModel):
+    name: str = Field(min_length=1, max_length=32)
+    abv: float = Field(default=0, ge=0, le=100)
+    color: str = "#9ad0f5"
+    density: float = Field(default=1.0, ge=0.3, le=3.0)
+
+
 class ProfileIn(BaseModel):
     profile: str = Field(min_length=1, max_length=32)
 
@@ -441,6 +469,7 @@ def _admin_routes(app: FastAPI, M, require_admin, bad, cfg: dict[str, Any], rt: 
         snap["pump_calibration"] = {str(k): v for k, v in m._calib_result.items()}
         snap["ingredients"] = m.ingredients
         snap["menu"] = m.menu_info()
+        snap["recipes"] = m.recipes_admin()
         snap["scale"] = m.scale_read()
         snap["scales"] = m.scales_info()
         snap["turntable"] = m.tt.settings() | {"x": round(m.tt.x, 3), "on_stop": m.tt.on_stop}
@@ -691,6 +720,39 @@ def _admin_routes(app: FastAPI, M, require_admin, bad, cfg: dict[str, Any], rt: 
             raise HTTPException(409, str(exc))
 
     # ---------------------------------------------------------------- menus
+    # ------------------------------------------------------- recipe editor (stored in the DB, not the YAML)
+    @app.get("/api/admin/recipes", dependencies=admin)
+    def admin_recipes():
+        return M().recipes_admin()
+
+    @app.post("/api/admin/recipes", dependencies=admin)
+    def recipe_create(body: RecipeIn):
+        return maint(M().recipe_save, body.model_dump())
+
+    @app.put("/api/admin/recipes/{drink_id}", dependencies=admin)
+    def recipe_edit(drink_id: str, body: RecipeIn):
+        return maint(M().recipe_save, body.model_dump(), drink_id)
+
+    @app.delete("/api/admin/recipes/{drink_id}", dependencies=admin)
+    def recipe_delete(drink_id: str):
+        return maint(M().recipe_delete, drink_id)
+
+    @app.post("/api/admin/recipes/{drink_id}/hidden", dependencies=admin)
+    def recipe_hide(drink_id: str, body: HiddenIn):
+        return maint(M().recipe_hide, drink_id, body.hidden)
+
+    @app.post("/api/admin/recipes-restore", dependencies=admin)
+    def recipe_restore(body: RestoreIn):
+        return maint(M().recipe_restore, body.id)
+
+    @app.post("/api/admin/ingredients", dependencies=admin)
+    def ingredient_create(body: IngredientIn):
+        return maint(M().ingredient_save, body.model_dump())
+
+    @app.delete("/api/admin/ingredients/{ing_id}", dependencies=admin)
+    def ingredient_remove(ing_id: str):
+        return maint(M().ingredient_delete, ing_id)
+
     @app.get("/api/admin/menu", dependencies=admin)
     def admin_menu():
         return M().menu_info()

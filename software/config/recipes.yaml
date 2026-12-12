@@ -27,6 +27,7 @@ ingredients:
   lime_juice:      {name: Fresh Lime Juice,  abv: 0,  color: "#c6e86b"}
   simple_syrup:    {name: Simple Syrup 1:1,  abv: 0,  color: "#fff4d6", density: 1.25}
   cranberry_juice: {name: Cranberry Juice,   abv: 0,  color: "#c2183c"}
+  water: {name: Water, abv: 0, color: "#bfe9ff"}
 
 drinks:
   - id: margarita
@@ -156,3 +157,14 @@ drinks:
     ice_g: 150
     finish: Top with soda water if you like. Mint sprig.
     tags: [mocktail]
+  - id: water
+    name: Water
+    emoji: "💧"
+    description: Plain cold water. Assign the water bottle to a pump in Admin to enable it.
+    optional_bottle: true          # not in the default bottle loadout: put water on a pump in Admin -> Pumps
+    colors: ["#d6f1ff", "#8fd3ff"]
+    glass: Tumbler
+    ingredients: {water: 300}
+    method: build
+    ice_g: 0
+    finish: Plain water.

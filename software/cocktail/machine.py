@@ -15,6 +15,8 @@ import time
 from typing import Any, Callable
 
 from .config import drink_emoji, list_profiles, load_recipes
+from .recipes_user import (OVERLAY_KEY, apply_overlay, build_drink, build_ingredient, load_overlay, slugify,
+                           unique_id)
 from .carousel import InterlockError, Interlocks, SpinMixer, Turntable
 from .db import Store
 from .events import Broadcaster
@@ -83,6 +85,7 @@ class Machine:
                                    sim_speed=self.sim_speed, estop=self.inputs.estop_pressed,
                                    interlock=lambda: "turntable moving" if self.tt.moving else None)
 
+        self.overlay = load_overlay(store.get_setting(OVERLAY_KEY))      # Admin recipe edits (DB, survive git pull)
         self._apply_recipes(recipes)
         saved = store.get_setting("menu_profile")
         if self.mcfg.get("menu_forced"):
@@ -266,7 +269,7 @@ class Machine:
             counts[x["drink"]] = counts.get(x["drink"], 0) + 1
         batch = sorted(((n, name) for name, n in counts.items() if n >= int(self.mcfg.get("batch_hint_min", 4))),
                        reverse=True)
-        quick = sorted((c["cost"], did) for did, c in costs.items())[:3]
+        quick = sorted((c["cost"], did) for did, c in costs.items() if not self.drinks[did].get("hidden"))[:3]
         return {"queue_len": len(queued), "in_flight": len(q) - len(queued),
                 "eta_s": round(new_eta / self.sim_speed), "eta_machine_s": round(new_eta),
                 "busy": new_eta >= busy_after,
@@ -278,6 +281,8 @@ class Machine:
 
     # ----------------------------------------------------------- recipes / menu profiles
     def _apply_recipes(self, recipes: dict[str, Any]) -> None:
+        self.base_recipes = recipes                          # the YAML as loaded
+        recipes = apply_overlay(recipes, self.overlay)       # + Admin edits / deletions / hidden drinks
         self.recipes = recipes
         self.profile = recipes.get("profile", "classic")
         self.drinks = {d["id"]: d for d in recipes.get("drinks", [])}
@@ -312,6 +317,121 @@ class Machine:
                             "description": d.get("description") or "",
                             "tags": d.get("tags") or []} for d in self.recipes.get("drinks") or []],
                 "loadout_applied": bool(lo) and all(pumps.get(x["pump"], {}).get("ingredient") == x["ingredient"] for x in lo)}
+
+    # ----------------------------------------------------------- Admin recipe editor (DB overlay)
+    def _save_overlay(self) -> None:
+        self.store.set_setting(OVERLAY_KEY, self.overlay)
+        self._apply_recipes(self.base_recipes)
+        self.publish(force=True)
+
+    def _drinks_in_queue(self, drink_id: str) -> int:
+        return sum(1 for o in self.store.orders_with_status("queued", "waiting_glass", "in_progress", "ready")
+                   if o["drink_id"] == drink_id)
+
+    def recipes_admin(self) -> dict[str, Any]:
+        """Everything the Admin recipe editor shows: all drinks (hidden too), the ingredient catalog, removed built-ins."""
+        committed = self._committed_ml()
+        pumps = self.store.list_pumps()
+        drinks = []
+        for d in self.drinks.values():
+            try:
+                self.plan(d, committed)
+                avail, reason = True, ""
+            except Unavailable as exc:
+                avail, reason = False, str(exc)
+            drinks.append({"id": d["id"], "name": d["name"], "emoji": drink_emoji(d), "description": d.get("description") or "",
+                           "glass": d.get("glass") or "", "finish": d.get("finish") or "", "garnish": d.get("garnish") or "",
+                           "ingredients": dict(d["ingredients"]), "spin": d.get("method") == "mix",
+                           "mix_s": d.get("mix_s") or 0, "ice_g": d.get("ice_g") or 0, "colors": d.get("colors"),
+                           "hidden": bool(d.get("hidden")), "source": d.get("source", "built-in"),
+                           "total_ml": sum(float(v) for v in d["ingredients"].values()),
+                           "available": avail, "reason": reason, "queued": self._drinks_in_queue(d["id"])})
+        used: dict[str, int] = {}
+        for d in self.drinks.values():
+            for i in d["ingredients"]:
+                used[i] = used.get(i, 0) + 1
+        ings = [{"id": k, "name": v.get("name", k), "abv": v.get("abv", 0), "color": v.get("color", ""),
+                 "density": v.get("density", 1.0), "custom": k in self.overlay["ingredients"], "used_by": used.get(k, 0),
+                 "pumps": [p["id"] for p in pumps if p["ingredient"] == k]} for k, v in self.ingredients.items()]
+        base_names = {d["id"]: d["name"] for d in self.base_recipes.get("drinks") or []}
+        removed = [{"id": i, "name": base_names[i]} for i in self.overlay["deleted"] if i in base_names]
+        return {"drinks": drinks, "ingredients": ings, "removed": removed, "spin_enabled": self.mixer.enabled}
+
+    def recipe_save(self, raw: dict[str, Any], drink_id: str | None = None) -> dict[str, Any]:
+        """Create a drink (drink_id None) or edit one. Persisted in the DB overlay."""
+        if drink_id is not None:
+            existing = self.drinks.get(drink_id)
+            if not existing:
+                raise ValueError("No such drink")
+        else:
+            existing = None
+            taken = set(self.drinks) | {d["id"] for d in self.base_recipes.get("drinks") or []} | set(self.overlay["drinks"])
+            drink_id = unique_id(slugify(str(raw.get("name") or "")), taken)
+        d = build_drink(raw, self.ingredients, drink_id, existing)
+        self.overlay["drinks"][drink_id] = d
+        self._save_overlay()
+        return self.recipes_admin()
+
+    def recipe_delete(self, drink_id: str) -> dict[str, Any]:
+        """Delete a drink. A built-in (YAML) drink is recorded as deleted so it stays gone across restarts and pulls."""
+        if drink_id not in self.drinks:
+            raise ValueError("No such drink")
+        n = self._drinks_in_queue(drink_id)
+        if n:
+            raise ValueError(f"{n} order(s) for this drink are still in the queue - wait for them or cancel them first")
+        self.overlay["drinks"].pop(drink_id, None)
+        if drink_id in {d["id"] for d in self.base_recipes.get("drinks") or []} and drink_id not in self.overlay["deleted"]:
+            self.overlay["deleted"].append(drink_id)
+        if drink_id in self.overlay["hidden"]:
+            self.overlay["hidden"].remove(drink_id)
+        self._save_overlay()
+        return self.recipes_admin()
+
+    def recipe_hide(self, drink_id: str, hidden: bool) -> dict[str, Any]:
+        if drink_id not in self.drinks:
+            raise ValueError("No such drink")
+        hid = self.overlay["hidden"]
+        if hidden and drink_id not in hid:
+            hid.append(drink_id)
+        elif not hidden and drink_id in hid:
+            hid.remove(drink_id)
+        self._save_overlay()
+        return self.recipes_admin()
+
+    def recipe_restore(self, drink_id: str | None = None) -> dict[str, Any]:
+        """Bring back a deleted built-in drink (drink_id) or, with no id, undo every delete AND edit of built-ins."""
+        base_ids = {d["id"] for d in self.base_recipes.get("drinks") or []}
+        if drink_id is None:
+            self.overlay["deleted"] = []
+            self.overlay["drinks"] = {k: v for k, v in self.overlay["drinks"].items() if k not in base_ids}
+        else:
+            if drink_id in self.overlay["deleted"]:
+                self.overlay["deleted"].remove(drink_id)
+            elif drink_id in base_ids and drink_id in self.overlay["drinks"]:
+                del self.overlay["drinks"][drink_id]          # revert an edited built-in to the YAML version
+            else:
+                raise ValueError("That drink isn't a removed or edited built-in")
+        self._save_overlay()
+        return self.recipes_admin()
+
+    def ingredient_save(self, raw: dict[str, Any]) -> dict[str, Any]:
+        iid, spec = build_ingredient(raw)
+        if iid in self.ingredients:
+            raise ValueError(f"An ingredient called '{spec['name']}' already exists")
+        self.overlay["ingredients"][iid] = spec
+        self._save_overlay()
+        return self.recipes_admin()
+
+    def ingredient_delete(self, ing_id: str) -> dict[str, Any]:
+        if ing_id not in self.overlay["ingredients"]:
+            raise ValueError("Only ingredients you added can be removed")
+        if any(ing_id in d["ingredients"] for d in self.drinks.values()):
+            raise ValueError("A drink still uses this ingredient")
+        if any(p["ingredient"] == ing_id for p in self.store.list_pumps()):
+            raise ValueError("A pump is still assigned to this ingredient - choose another bottle for it first")
+        del self.overlay["ingredients"][ing_id]
+        self._save_overlay()
+        return self.recipes_admin()
 
     def _busy_orders(self) -> int:
         return len(self.store.orders_with_status("queued", "waiting_glass", "in_progress", "ready"))
@@ -399,6 +519,8 @@ class Machine:
         committed = self._committed_ml()
         out = []
         for d in self.drinks.values():
+            if d.get("hidden"):
+                continue                      # hidden in Admin: kept, but not on the guest menu
             item = {k: d.get(k) for k in ("id", "name", "description", "colors", "glass", "finish", "tags",
                                            "method", "ice_g", "mix_s", "emoji", "garnish", "top", "base")}
             item["ingredients"] = [{"id": i, "name": self.ingredients.get(i, {}).get("name", i), "ml": ml}
@@ -425,7 +547,7 @@ class Machine:
         if not guest:
             raise ValueError("Please enter your name")
         drink = self.drinks.get(drink_id)
-        if not drink:
+        if not drink or drink.get("hidden"):
             raise ValueError("Unknown drink")
         if self.store.count_active() >= int(self.mcfg.get("max_queue", 30)):
             raise ValueError("The queue is full - try again in a few minutes")

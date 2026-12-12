@@ -32,6 +32,7 @@ ingredients:
   lime_juice:        {name: Fresh Lime Juice,       abv: 0,    color: "#c6e86b"}
   mulling_syrup:     {name: Spiced Mulling Syrup,   abv: 0,    color: "#8a4b1e", density: 1.25}
   cranberry_juice:   {name: Cranberry Juice,        abv: 0,    color: "#c2183c"}
+  water: {name: Water, abv: 0, color: "#bfe9ff"}
 
 drinks:
   # ------------------------------------------------------------ wine-based
@@ -242,3 +243,14 @@ drinks:
     mix_s: 12
     ice_g: 120
     garnish: Sugared-cranberry pick
+  - id: water
+    name: Water
+    emoji: "💧"
+    description: Plain cold water. Assign the water bottle to a pump in Admin to enable it.
+    optional_bottle: true          # not in the default bottle loadout: put water on a pump in Admin -> Pumps
+    colors: ["#d6f1ff", "#8fd3ff"]
+    glass: Tumbler
+    ingredients: {water: 300}
+    method: build
+    ice_g: 0
+    finish: Plain water.

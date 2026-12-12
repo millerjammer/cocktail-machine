@@ -15,7 +15,7 @@ def test_pages_and_health(app_client):
         r = c.get(p)
         assert r.status_code == 200 and "<html" in r.text
     assert c.get("/qr.png").content[:4] == b"\x89PNG"
-    assert len(c.get("/api/menu").json()["drinks"]) == 12
+    assert len(c.get("/api/menu").json()["drinks"]) == 13
 
 
 def test_drink_pours_through_queue(app_client):
