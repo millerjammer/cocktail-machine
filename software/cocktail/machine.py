@@ -124,7 +124,8 @@ class Machine:
         self._move_gate = threading.Lock()        # one Admin move at a time; a second request is refused (409 busy), never queued
         self._scale_lock = threading.Lock()       # one live scale read for the Admin display at a time
         self._scales_last: list[dict[str, Any]] | None = None
-        self._go: set[int] = set()
+        self._go: set[int] = set()            # guests who tapped "my glass is in place - Go!" (tier 2)
+        self._here: set[int] = set()          # queued guests who tapped "I'm here" (tier 1): they are served before no-shows
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._last_publish = 0.0
@@ -679,11 +680,42 @@ class Machine:
         return order
 
     def guest_go(self, order_id: int, token: str) -> bool:
+        """Guest tap. While their turn is on (waiting_glass) it means "my glass is in place". While still queued it means
+        "I'm here": they are served ahead of guests who haven't shown up (nobody is ever blocked by a no-show)."""
         o = self.store.get_order(order_id)
-        if not o or o["token"] != token or o["status"] != "waiting_glass":
+        if not o or o["token"] != token or o["status"] not in ("queued", "waiting_glass"):
             return False
-        self._go.add(order_id)
+        if o["status"] == "waiting_glass":
+            self._go.add(order_id)
+        else:
+            self._here.add(order_id)
+            if self.store.get_order(order_id)["status"] == "queued":
+                self.store.update_order(order_id, message="You're here - you'll be served as soon as the machine is free")
+        self._wake.set()
+        self.publish(force=True)
         return True
+
+    # ------------------------------------------------- who is served next (out of order)
+    def _tier(self, oid: int) -> int:
+        """2 = glass placed / Go tapped, 1 = tapped "I'm here", 0 = hasn't shown up (yet)."""
+        return 2 if oid in self._go else 1 if oid in self._here else 0
+
+    def _service_order(self, orders: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Ready guests first (by place in line), then everybody else in line order. A no-show keeps their place."""
+        return sorted(orders, key=lambda o: (-self._tier(o["id"]), o["id"]))
+
+    def pick_next(self) -> dict[str, Any] | None:
+        queued = self.store.orders_with_status("queued", "waiting_glass")
+        live = {o["id"] for o in queued}
+        self._go &= live
+        self._here &= live
+        rows = [o for o in queued if o["status"] == "queued"]
+        return self._service_order(rows)[0] if rows else None
+
+    def _outranked(self, oid: int) -> bool:
+        """True when somebody else in line is ready and the guest we are waiting for is not."""
+        mine = self._tier(oid)
+        return any(o["id"] != oid and self._tier(o["id"]) > mine for o in self.store.orders_with_status("queued"))
 
     def guest_cancel(self, order_id: int, token: str) -> bool:
         o = self.store.get_order(order_id)
@@ -707,6 +739,9 @@ class Machine:
 
     def snapshot(self) -> dict[str, Any]:
         active = self.store.active_orders()
+        waiting = [o for o in active if o["status"] == "queued"]
+        if waiting:                                # ready guests are listed (and priced) first; no-shows keep their place behind
+            active = [o for o in active if o["status"] != "queued"] + self._service_order(waiting)
         queue, eta, n = [], 0.0, 0
         pumps = self.store.list_pumps()            # one query per snapshot, not one per order
         cal = self._calibration()
@@ -729,7 +764,7 @@ class Machine:
             queue.append({"id": o["id"], "guest": o["guest"], "drink": o["drink_name"], "drink_id": o["drink_id"],
                           "emoji": drink_emoji(d),
                           "status": o["status"], "station": o["station"], "progress": self._progress(o),
-                          "position": pos, "slot": o["slot"],
+                          "position": pos, "slot": o["slot"], "here": self._tier(o["id"]) > 0,
                           "ice": bool(o.get("ice")), "ice_g": o.get("ice_g") if o.get("ice") else None,
                           "expected_ml": o.get("expected_ml"),
                           "stages": self.stages_for(d) if d else [],
@@ -1497,7 +1532,7 @@ class Machine:
 
     # ------------------------------------------------------------ stations
     def _load(self, slot: int, others_done: threading.Event) -> None:
-        order = self.store.next_queued()
+        order = self.pick_next()
         if not order:
             return
         oid = order["id"]
@@ -1518,7 +1553,6 @@ class Machine:
             pass
         t0 = time.monotonic()
         result = self._wait_for_glass(order, others_done, must_move=self._must_move())
-        self._go.discard(oid)
         waited = (time.monotonic() - t0) * self.sim_speed + float(order.get("wait_s") or 0)
         if result == "go":
             self.slots[slot] = oid
@@ -1535,10 +1569,22 @@ class Machine:
         elif result == "timeout":
             self.store.update_order(oid, status="missed", message="No glass placed in time",
                                     finished=time.time(), wait_s=waited, station="")
+        elif result == "preempt":
+            # someone behind is ready and this guest isn't here: they keep their place in line (and their remaining wait)
+            if waited >= float(self.mcfg.get("glass_wait_timeout_s", 180)):
+                self.store.update_order(oid, status="missed", message="No glass placed in time",
+                                        finished=time.time(), wait_s=waited, station="")
+            else:
+                self.store.update_order(oid, status="queued", station="", wait_s=waited,
+                                        message="Serving a guest who is ready - you keep your place; tap I'm here when you arrive")
         elif result == "estop":
             self.store.update_order(oid, status="queued", station="", message="Paused by e-stop")
         elif result == "manual":
             self.store.update_order(oid, status="queued", station="", message="Paused - the host is adjusting the machine")
+        cur = self.store.get_order(oid)
+        if not cur or cur["status"] not in ("queued", "waiting_glass"):      # served / missed / cancelled: the taps are used up
+            self._go.discard(oid)
+            self._here.discard(oid)
         self.publish(force=True)
 
     def _wait_for_glass(self, order: dict[str, Any], others_done: threading.Event, must_move: bool) -> str:
@@ -1584,6 +1630,8 @@ class Machine:
             cur = self.store.get_order(order["id"])
             if not cur or cur["status"] != "waiting_glass":
                 return "cancelled"
+            if mode != "none" and self._outranked(order["id"]):
+                return "preempt"                  # a guest behind is ready (cup placed / tapped) and this one isn't here
             el = time.monotonic() - t0
             if world and world.auto_glass and el > world.place_delay_s / sp and not world.glass[world.slot_at("load")]:
                 world.place_glass("load")
