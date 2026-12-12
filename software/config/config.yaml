@@ -59,7 +59,9 @@ carousel:
   home_speed_deg_s: 15
   home_offset_deg: 0.0          # degrees from the hall trigger point to "pocket 0 exactly at S"
   position_offsets_deg: [0, 0, 0, 0, 0, 0]   # per-stop trim for each of the 6 table positions (printed-gear error)
-  approach_deg: 2.0             # always finish a move CCW: backlash take-up for reverse jogs
+  backlash_overshoot_deg: 2.0   # a move that ends going backwards (-X) overshoots this far, then comes back +X: every move finishes forward
+  travel_margin_deg: 20.0       # the table never turns in circles: it swings between stop 0 (X = home_offset) and stop 5 (+300 deg).
+                                # Degree jogs may go this far past the end stops, no further (max 28)
   express_moves: true           # one multi-index move straight to the next station a cup needs
   drip_delay_s: 2.0             # wait after a pour before moving (nozzle stops dripping)
   load_wait_s: 25               # max wait for a glass at S when other drinks need to move on

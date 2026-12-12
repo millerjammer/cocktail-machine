@@ -73,16 +73,17 @@
           <div class="row-gap" style="margin-top:8px">
             <button class="sbtn" id="sethome">🏠 Set current position as station 1</button>
             <button class="sbtn" id="saveoff">📍 Save current position as this stop's offset</button>
-            <button class="sbtn" id="ttest">↻ Test lap (all 6 stops)</button>
+            <button class="sbtn" id="ttest">↔ Test lap (out through all 6 stops and back)</button>
           </div>
           <p class="small muted"><b>Home offset</b> is the angle from where the home switch stops the table to station 1 (S). After homing, jog with ±0.5° / ±1° / ±5° until station 1 is exactly where it should be, then press <b>Set current position as station 1</b>. It is saved and used after every home.</p>
-      <p class="small muted">Calibrate a stop: <b>Go to</b> it, nudge with ±0.1° until the puck sits dead-centre under the nozzle / spin wheel, then <b>Save offset</b>. Moves always finish counter-clockwise (backlash). Jogging with drinks on the table is refused.</p>
+      <p class="small muted">Calibrate a stop: <b>Go to</b> it, nudge with ±0.1° until the puck sits dead-centre under the nozzle / spin wheel, then <b>Save offset</b>. Moves always finish in the forward direction (backlash overshoot). The table never circles: it swings out and back between stop 0 and stop 5. Jogging with drinks on the table is refused.</p>
         </div>
       </div>
       <div class="fields">
         <label class="field">Steps / table degree<input id="t_spd" type="number" step="0.0001"></label>
         <label class="field">Cruise speed °/s<input id="t_speed" type="number" step="1"></label>
         <label class="field">Accel °/s²<input id="t_acc" type="number" step="10"></label>
+        <label class="field" title="Moves that end going backwards overshoot this far, then come back forward (takes up gear backlash)">Backlash overshoot °<input id="t_bl" type="number" step="0.5" min="0" max="10"></label>
         <label class="field">Home offset °<input id="t_hoff" type="number" step="0.05"></label>
       </div>
       <div class="fields" id="t_offs"></div>

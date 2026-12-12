@@ -94,6 +94,7 @@ class TTSettings(BaseModel):
     offsets_deg: list[float] | None = None
     speed_deg_s: float | None = Field(default=None, gt=0, le=120)
     accel_deg_s2: float | None = Field(default=None, gt=0, le=1000)
+    backlash_overshoot_deg: float | None = Field(default=None, ge=0, le=10)
 
 
 class SpinSettings(BaseModel):

@@ -115,7 +115,7 @@ function render(){
 }
 function fillForms(d){
   const t=d.turntable, sp=d.spin;
-  setv("#t_spd",t.steps_per_deg); setv("#t_speed",t.speed_deg_s); setv("#t_acc",t.accel_deg_s2); setv("#t_hoff",t.home_offset_deg);
+  setv("#t_spd",t.steps_per_deg); setv("#t_speed",t.speed_deg_s); setv("#t_acc",t.accel_deg_s2); setv("#t_bl",t.backlash_overshoot_deg); setv("#t_hoff",t.home_offset_deg);
   $("#t_offs").innerHTML=t.offsets_deg.map((v,i)=>`<label class="field">Offset ${t.labels[i]} °<input data-off="${i}" type="number" step="0.05" value="${v}"></label>`).join("");
   if(d.cup){ setv("#c_puck",d.cup.puck_g); setv("#c_min",d.cup.cup_min_g); setv("#c_settle",d.cup.settle_s); setv("#c_timeout",d.cup.timeout_s); setv("#c_consec",d.cup.consecutive); setv("#c_stable",d.cup.stable_g); }
   if(d.debug!==undefined) $("#dbgon").checked=!!d.debug;
@@ -190,7 +190,7 @@ $("#jogstepsb").onclick=()=>moveAct("/api/admin/turntable/jog",{steps:Math.round
 $("#saveoff").onclick=()=>moveAct("/api/admin/turntable/save-offset",null,"Offset saved for this stop").then(()=>formsFor=null);
 $("#ttest").onclick=()=>moveAct("/api/admin/turntable/test",null,"Test lap");
 $("#ttsave").onclick=()=>{const offs=$$("[data-off]").map(e=>+e.value);
-  act("/api/admin/turntable/settings",{steps_per_deg:+$("#t_spd").value,speed_deg_s:+$("#t_speed").value,accel_deg_s2:+$("#t_acc").value,home_offset_deg:+$("#t_hoff").value,offsets_deg:offs},"Saved - re-home if steps/° or home offset changed").then(()=>formsFor=null);};
+  act("/api/admin/turntable/settings",{steps_per_deg:+$("#t_spd").value,speed_deg_s:+$("#t_speed").value,accel_deg_s2:+$("#t_acc").value,backlash_overshoot_deg:+$("#t_bl").value,home_offset_deg:+$("#t_hoff").value,offsets_deg:offs},"Saved - re-home if steps/° or home offset changed").then(()=>formsFor=null);};
 $("#ttdef").onclick=()=>{$("#t_spd").value=data.turntable.default_steps_per_deg;};
 const servoTo=deg=>api("/api/admin/spin/servo","POST",{deg}).catch(e=>toast(e.message,true));
 $("#servoslider").oninput=e=>{slideBusy=true;$("#servodeg").textContent=e.target.value;clearTimeout(servoTo._t);servoTo._t=setTimeout(()=>servoTo(+e.target.value),60);};

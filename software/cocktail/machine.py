@@ -82,7 +82,7 @@ class Machine:
             sc.scale_factor = float(store.get_setting(f"scale{pos}_factor", sc.scale_factor))
             sc.offset = float(store.get_setting(f"scale{pos}_offset", sc.offset))
         settings = {k: store.get_setting(k) for k in ("tt_steps_per_deg", "tt_home_offset_deg", "tt_offsets_deg",
-                                                      "tt_speed_deg_s", "tt_accel_deg_s2", "spin_park_deg",
+                                                      "tt_speed_deg_s", "tt_accel_deg_s2", "tt_backlash_overshoot_deg", "spin_park_deg",
                                                       "spin_engage_deg", "spin_rpm", "spin_reverse_s", "spin_accel")}
         self.il = Interlocks(self.hw)
         self.tt = Turntable(self.hw, cfg, self.il, settings)
@@ -214,7 +214,11 @@ class Machine:
                 legs.append(k)
             else:
                 legs += [1] * k
-        moves = sum(self.tt.move_time(k) for k in legs)
+        idx, moves = self.tt.index, 0.0           # the table swings out and back (never wraps), so price the real distances
+        for k in legs:
+            new = (idx + k) % self.tt.n
+            moves += self.tt.move_time_between(idx, new)
+            idx = new
         latency = load + settle + pour + mix + (drip if pour else 0.0) + moves + STOP_OVERHEAD_S * len(legs if express else stages + ["load"])
         # throughput: when saturated every glass advances one index per cycle and the slowest station sets the pace;
         # the drink coming round is collected at A before the next glass goes in
@@ -1832,7 +1836,10 @@ class Machine:
 
     def _jog_index(self, k: int) -> None:
         self._admin_prepare_move("jog")
-        self.tt.goto((self.tt.index + k) % self.tt.n)
+        new = self.tt.index + k
+        if not 0 <= new < self.tt.n:        # the table swings out and back - it never wraps around to the other end
+            raise RuntimeError(f"end of travel: there is no stop {new} (stops 0-{self.tt.n - 1}) - jog the other way")
+        self.tt.goto(new)
         self._sync_world()
 
     def _jog_deg(self, deg: float) -> None:
@@ -1849,15 +1856,17 @@ class Machine:
         self._maint_move(f"Turntable to stop {index}", lambda: (self._admin_prepare_move("go to stop"), self.tt.goto(int(index))))
 
     def turntable_test(self, pause_s: float = 1.0) -> None:
-        """Index through all 6 stops and back to 0, pausing at each (check alignment by eye)."""
+        """Test lap: out through stops 0..5 and back down to 0, pausing at each (check alignment by eye). It swings out
+        and back like the bar does - it never makes a full circle."""
         self._no_cups("a test lap")
 
         def run() -> None:
             self._admin_prepare_move("test lap")
             if not self.tt.homed:
                 self.home_all()
-            for _ in range(self.tt.n):
-                self.tt.advance(1)
+            n = self.tt.n
+            for i in list(range(n)) + list(range(n - 2, -1, -1)):
+                self.tt.goto(i)
                 self._sync_world()
                 self.publish(force=True)
                 self._sleep(pause_s)
@@ -1865,17 +1874,22 @@ class Machine:
 
     def turntable_set_home_here(self) -> dict[str, Any]:
         """Admin: 'the table is exactly at station 1 (S) right now' -> home offset = current angle - switch trigger (X=0).
-        Station 1 is index 0, so home_offset = X - offset_of_stop_0, wrapped to (-180, 180]. Stays homed."""
+        Station 1 is index 0, so home_offset = X - offset_of_stop_0, wrapped to (-180, 180] (Marlin's X is re-based by the
+        same whole turns, so the table's range stays [home_offset, home_offset + 300]). Stays homed."""
         tt = self.tt
         if self.maintenance:
             raise RuntimeError("busy")
         if not tt.homed:
             raise RuntimeError("Home the turntable first")
         self._enter_manual("set station 1")
-        off = tt.x - tt.offsets[0]
-        off = (off + 180.0) % 360.0 - 180.0
+        raw = tt.x - tt.offsets[0]
+        off = (raw + 180.0) % 360.0 - 180.0
         if off <= -180.0:
             off += 360.0
+        shift = off - raw
+        if abs(shift) > 1e-6:
+            self.hw.octopus.command(f"G92 {tt.ax}{tt.x + shift:.3f}")      # same spot, X re-based by whole turns
+            tt.x += shift
         tt.home_offset = round(off, 3)
         self.store.set_setting("tt_home_offset_deg", tt.home_offset)
         tt.index = 0
@@ -1918,6 +1932,9 @@ class Machine:
         if kw.get("accel_deg_s2") is not None:
             self.tt.accel = max(10.0, min(float(kw["accel_deg_s2"]), 1000.0))
             self.store.set_setting("tt_accel_deg_s2", self.tt.accel)
+        if kw.get("backlash_overshoot_deg") is not None:
+            self.tt.overshoot = max(0.0, min(float(kw["backlash_overshoot_deg"]), 10.0))
+            self.store.set_setting("tt_backlash_overshoot_deg", self.tt.overshoot)
         if self.hw.octopus.connected:
             try:
                 self.tt.configure_octopus()

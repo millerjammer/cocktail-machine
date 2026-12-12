@@ -76,7 +76,7 @@ def test_per_stop_offset_saved_and_used(tmp_path):
     r = m.turntable_save_offset()
     assert r["index"] == 2 and r["offset_deg"] == pytest.approx(0.8, abs=1e-3)
     assert m.store.get_setting("tt_offsets_deg")[2] == pytest.approx(0.8, abs=1e-3)
-    m.tt.advance(6)                                   # a full lap lands on the trimmed stop again
+    m.tt.goto(0); m.tt.goto(2)                       # swing out and back: the trimmed stop is reached again
     assert m.hw.fake_marlin.table_deg() % 360 == pytest.approx(120.8, abs=0.01)
     m.stop()
 

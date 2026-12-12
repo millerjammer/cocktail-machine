@@ -11,6 +11,7 @@ import threading
 import time
 from typing import Any, Callable
 
+from .debuglog import dbg
 from .hw import Hardware
 from .hw.base import move_time
 from .hw.marlin import MarlinError
@@ -78,7 +79,13 @@ def default_steps_per_deg(c: dict[str, Any]) -> float:
 
 
 class Turntable:
-    """Indexes the 6-pocket table through Marlin. Every move finishes CCW (+X) to take up gear backlash."""
+    """Indexes the 6-pocket table through Marlin.
+
+    The table never turns continuously: every move goes to an ABSOLUTE X target inside one fixed range (stop 0 at
+    X = home_offset ... stop 5 at X = home_offset + 300, plus a small jog margin), so it swings out and back instead of
+    circling and the position error cannot pile up lap after lap. Which pocket is at which station is always derived from
+    that absolute angle (index_from_x). Every move FINISHES in the +X direction (backlash): a move that ends going -X
+    overshoots by backlash_overshoot_deg and comes back."""
 
     def __init__(self, hw: Hardware, cfg: dict[str, Any], interlocks: Interlocks, settings: dict[str, Any] | None = None):
         c = cfg["carousel"]
@@ -95,7 +102,8 @@ class Turntable:
         self.home_offset = float(c.get("home_offset_deg", 0.0))
         offs = list(c.get("position_offsets_deg") or [])
         self.offsets = [float(offs[i]) if i < len(offs) else 0.0 for i in range(self.n)]
-        self.approach = float(c.get("approach_deg", 2.0))
+        self.overshoot = max(0.0, float(c.get("backlash_overshoot_deg", c.get("approach_deg", 2.0))))
+        self.margin = max(0.0, min(float(c.get("travel_margin_deg", 20.0)), 28.0))   # jog room beyond the end stops (< half a stop)
         o = cfg.get("octopus") or {}
         self.ax = str(o.get("turntable_axis", "X")).upper()
         self.move_timeout = float(o.get("move_timeout_s", 60))
@@ -121,11 +129,15 @@ class Turntable:
             self.speed = float(s["tt_speed_deg_s"])
         if s.get("tt_accel_deg_s2"):
             self.accel = float(s["tt_accel_deg_s2"])
+        if s.get("tt_backlash_overshoot_deg") is not None:
+            self.overshoot = max(0.0, float(s["tt_backlash_overshoot_deg"]))
 
     def settings(self) -> dict[str, Any]:
         return {"steps_per_deg": round(self.steps_per_deg, 4), "default_steps_per_deg": round(default_steps_per_deg(self.cfg["carousel"]), 4),
                 "home_offset_deg": self.home_offset, "offsets_deg": list(self.offsets),
                 "speed_deg_s": self.speed, "accel_deg_s2": self.accel, "labels": self.labels,
+                "backlash_overshoot_deg": self.overshoot, "travel_min_x": round(self.travel_limits()[0], 2),
+                "travel_max_x": round(self.travel_limits()[1], 2),
                 "stations": dict(self.stations)}
 
     def configure_octopus(self) -> None:
@@ -158,14 +170,27 @@ class Turntable:
         """Nominal X of table stop `index` within the first turn after homing."""
         return index * self.step_deg + self.home_offset + self.offsets[index % self.n]
 
+    def travel_limits(self) -> tuple[float, float]:
+        """Absolute X range the table may ever be in (stop 0 minus the margin ... last stop plus the margin)."""
+        return self.stop_angle(0) - self.margin, self.stop_angle(self.n - 1) + self.margin
+
+    def index_from_x(self, x: float | None = None) -> int:
+        """Which stop the table is at / nearest to, from the ABSOLUTE angle (unique because X stays in one range)."""
+        x = self.x if x is None else x
+        return min(range(self.n), key=lambda i: abs(x - self.stop_angle(i)))
+
     # ------------------------------------------------------------ motion
     def _go(self, target: float, speed: float) -> None:
         m = self.hw.octopus
         f = speed * 60.0
         self._moving = True
+        reverse = target < self.x - 1e-6
+        dbg(log, "TURNTABLE target X=%.3f (from %.3f, %+.3f deg, %s, %.0f deg/s)", target, self.x, target - self.x,
+            f"-X: overshoot {self.overshoot:.2f} then back +X" if reverse and self.overshoot > 0 else
+            ("-X" if reverse else "+X"), speed)
         try:
-            if target < self.x - 1e-6:                         # reverse: overshoot, then come back CCW
-                m.command(f"G1 {self.ax}{target - self.approach:.3f} F{f:.0f}")
+            if reverse and self.overshoot > 0:                 # reverse: overshoot, then come back +X (backlash take-up)
+                m.command(f"G1 {self.ax}{target - self.overshoot:.3f} F{f:.0f}")
             m.command(f"G1 {self.ax}{target:.3f} F{f:.0f}")
             m.wait_moves(timeout=self.move_timeout)
             self.x = target
@@ -177,10 +202,6 @@ class Turntable:
         if self.il.estop():
             self.homed = False
             raise InterlockError("e-stop during move - re-home required")
-        if abs(self.x) > 3600:                                 # keep Marlin's float coordinate small
-            wrap = 360.0 * math.floor(self.x / 360.0)
-            m.command(f"G92 {self.ax}{self.x - wrap:.3f}")
-            self.x -= wrap
 
     def home(self) -> None:
         with self.lock:
@@ -206,65 +227,66 @@ class Turntable:
             return 0.0
         return move_time(k * self.step_deg, self.speed, self.accel) + 0.15
 
-    def _target_for(self, new_index: int) -> float:
-        base = 360.0 * math.floor((self.x - self.home_offset + 1.0) / 360.0)
-        t = base + self.stop_angle(new_index)
-        while t <= self.x + 0.5:
-            t += 360.0
-        while t - 360.0 > self.x + 0.5:
-            t -= 360.0
-        return t
+    def move_time_between(self, i: int, j: int) -> float:
+        """Seconds to travel from stop i to stop j (the real distance - it swings back instead of wrapping)."""
+        deg = abs(self.stop_angle(int(j) % self.n) - self.stop_angle(int(i) % self.n))
+        return 0.0 if deg < 1e-6 else move_time(deg, self.speed, self.accel) + 0.15
+
+    def _arrived_at(self, expected: int | None = None) -> None:
+        """After a move: the stop index comes from the absolute angle, never from counting steps."""
+        self.index = self.index_from_x()
+        if expected is not None and self.index != expected:
+            log.warning("turntable index mismatch: expected stop %d, X=%.3f says %d", expected, self.x, self.index)
 
     def advance(self, k: int = 1) -> None:
+        """Bring the pocket k stops behind to the same station (pockets keep their order). Goes to the ABSOLUTE X of the
+        resulting stop - forward or back, whichever way that lies in the fixed range - never around a full turn."""
         with self.lock:
             self.il.check_rotation()
-            k = int(k) % self.n or (self.n if k else 0)
+            k = int(k) % self.n
             if k == 0:
                 return
             new = (self.index + k) % self.n
-            self._go(self._target_for(new), self.speed)
-            self.index = new
+            self._go(self.stop_angle(new), self.speed)
+            self._arrived_at(new)
             self.on_stop = True
 
     def goto(self, index: int) -> None:
         index = int(index) % self.n
-        if self.on_stop:
-            k = (index - self.index) % self.n
-            if k:
-                self.advance(k)
-            return
-        with self.lock:                     # between stops after a jog: go to the nearest copy of that stop
+        with self.lock:
             self.il.check_rotation()
-            sa = self.stop_angle(index)
-            t = sa + 360.0 * round((self.x - sa) / 360.0)
-            self._go(t, self.home_speed)
-            self.index = index
+            target = self.stop_angle(index)
+            if self.on_stop and index == self.index and abs(self.x - target) < 1e-3:
+                return
+            self._go(target, self.speed if self.on_stop else self.home_speed)
+            self._arrived_at(index)
             self.on_stop = True
 
     def jog_deg(self, deg: float) -> None:
-        """Admin jog by degrees (stays homed; the table is 'between stops' until the next index or save)."""
+        """Admin jog by degrees (stays homed; the table is 'between stops' until the next index or save). Never leaves the
+        travel range: a jog is cut short at the margin, and one that can't move at all is refused."""
         with self.lock:
             self.il.check_rotation(homing=True)
             target = self.x + float(deg)
+            if self.homed:
+                lo, hi = self.travel_limits()
+                clamped = min(max(target, lo), hi)
+                if abs(clamped - self.x) < 1e-6:
+                    raise InterlockError(f"end of travel (X {self.x:.1f}; range {lo:.1f} to {hi:.1f}) - jog the other way")
+                if abs(clamped - target) > 1e-6:
+                    dbg(log, "TURNTABLE jog %+.3f clamped to X=%.3f (range %.1f..%.1f)", float(deg), clamped, lo, hi)
+                target = clamped
             self._go(target, self.home_speed)
             if self.homed:
-                nominal = self.x - self.home_offset
-                self.index = int(round(nominal / self.step_deg)) % self.n
-                self.on_stop = abs(self.x - self._nearest_stop_x()) < 1e-3
-
-    def _nearest_stop_x(self) -> float:
-        nominal = self.x - self.home_offset
-        k = round(nominal / self.step_deg)
-        return k * self.step_deg + self.home_offset + self.offsets[int(k) % self.n]
+                self._arrived_at()
+                self.on_stop = abs(self.x - self.stop_angle(self.index)) < 1e-3
 
     def save_offset_here(self) -> dict[str, Any]:
         """Admin: 'this is exactly where stop <index> should be' -> per-stop trim (degrees)."""
         if not self.homed:
             raise InterlockError("home first")
-        nominal = self.x - self.home_offset
-        k = round(nominal / self.step_deg)
-        idx = int(k) % self.n
-        self.offsets[idx] = round(nominal - k * self.step_deg, 3)
+        idx = self.index_from_x()
+        self.offsets[idx] = round(self.x - self.home_offset - idx * self.step_deg, 3)
         self.index = idx
         self.on_stop = True
         return {"index": idx, "offset_deg": self.offsets[idx]}
