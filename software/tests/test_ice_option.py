@@ -138,7 +138,8 @@ def test_load_prompt_is_the_same_message_path_for_old_glass(app_client):
     m.hw.world.auto_glass = False
     m.hw.world.place_glass("load")                     # a cup is still in the front holder
     o = c.post("/api/orders", json={"name": "Eli", "drink_id": "water", "ice": True}).json()
-    wait_for(lambda: "cup with ice at the load station" in (c.get(f"/api/orders/{o['id']}").json()["message"] or ""))
+    wait_for(lambda: "remove the old glass" in (c.get(f"/api/orders/{o['id']}").json()["message"] or ""))
+    assert "cup with ice at the load station" in c.get(f"/api/orders/{o['id']}").json()["message"]
     assert "remove the old glass" in c.get(f"/api/orders/{o['id']}").json()["message"]
     assert m.load_prompt({"ice": 1}) == "Place your cup with ice at the load station"
     assert m.load_prompt({"ice": 0}) == "Place your cup at the load station"

@@ -133,6 +133,10 @@ class EstopIn(BaseModel):
     on: bool = True
 
 
+class DebugIn(BaseModel):
+    enabled: bool
+
+
 class EnableIn(BaseModel):
     enabled: bool
 
@@ -146,6 +150,10 @@ class CupIn(BaseModel):
     puck_g: float | None = Field(default=None, ge=0, le=5000)       # what an EMPTY puck reads
     cup_min_g: float | None = Field(default=None, ge=1, le=2000)    # extra grams above the puck that mean "cup present"
     learn_pos: int | None = Field(default=None, ge=0, le=5)         # take puck_g from the scale at this stop
+    settle_s: float | None = Field(default=None, ge=0, le=10)       # wait after the table stops before reading
+    timeout_s: float | None = Field(default=None, ge=0.5, le=30)    # keep polling this long before deciding "no cup"
+    consecutive: int | None = Field(default=None, ge=1, le=20)      # readings in a row that must agree
+    stable_g: float | None = Field(default=None, ge=0.1, le=100)    # max spread of those readings
 
 
 class RecipeIn(BaseModel):
@@ -493,6 +501,7 @@ def _admin_routes(app: FastAPI, M, require_admin, bad, cfg: dict[str, Any], rt: 
         snap["urls"] = rt.urls()
         snap["glass_min_g"] = m.glass_min_g
         snap["cup"] = m.cup_info()
+        snap["debug"] = m.debug_on
         return snap
 
     # ---------------------------------------------------------------- pumps
@@ -662,6 +671,14 @@ def _admin_routes(app: FastAPI, M, require_admin, bad, cfg: dict[str, Any], rt: 
     @app.post("/api/admin/turntable/test", dependencies=admin)
     def tt_test():
         return maint(M().turntable_test)
+
+    @app.post("/api/admin/turntable/set-home-here", dependencies=admin)
+    def tt_set_home_here():
+        return maint(M().turntable_set_home_here)
+
+    @app.post("/api/admin/debug", dependencies=admin)
+    def set_debug(body: DebugIn):
+        return M().set_debug(body.enabled)
 
     @app.post("/api/admin/turntable/save-offset", dependencies=admin)
     def tt_save_offset():

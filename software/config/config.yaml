@@ -107,7 +107,15 @@ hardware:
   #   puck_g    = what the scale reads with an EMPTY puck on it (no cup). Jim's pucks: 103 g. If you tare each scale with
   #               an empty puck on it, set 0.  Use Admin's "Use as empty puck" button to measure it instead of typing.
   #   cup_min_g = a cup is present when the reading is >= puck_g + cup_min_g (a 20 g cup passes at 10; sits half-way).
-  scale_defaults: {puck_g: 103.0, cup_min_g: 10.0, scale_factor: 420.0}
+  scale_defaults:
+    puck_g: 103.0
+    cup_min_g: 10.0
+    scale_factor: 420.0
+    # cup check timing (also editable in Admin -> Load cells -> Cup detection, which beats these seeds):
+    cup_settle_s: 1.0        # after the table stops, wait this long before reading (vibration, HX711 averaging)
+    cup_timeout_s: 4.0       # then keep polling up to this long; "no cup" is decided only when it runs out
+    cup_consecutive: 3       # a cup is present once this many readings in a row are >= threshold and stable
+    cup_stable_g: 3.0        # those readings must be within this many grams of each other
   scales:                       # one HX711 per station is possible; Jim weighs at TWO stations for now
     - {pos: 0, label: S, enabled: true,  dout_gpio: 5,  sck_gpio: 6}    # load / pickup: glass check + pickup detect
     - {pos: 1, label: D, enabled: false, dout_gpio: 12, sck_gpio: 13}
@@ -138,3 +146,8 @@ pumps:
   - {id: 6, out: "pca:5", ingredient: lime_juice,      ml_per_sec: 1.50, capacity_ml: 1000, level_ml: 1000, model: small, fast_duty: 255, slow_duty: 140, min_start_duty: 110, slow_ml_per_sec: 0.75, slow_finish_ml: 2.0}
   - {id: 7, out: "pca:6", ingredient: simple_syrup,    ml_per_sec: 1.20, capacity_ml: 750, level_ml: 750, model: small, fast_duty: 255, slow_duty: 170, min_start_duty: 140, slow_ml_per_sec: 0.70, slow_finish_ml: 1.5}
   - {id: 8, out: "pca:7", ingredient: cranberry_juice, ml_per_sec: 1.50, capacity_ml: 1500, level_ml: 1500, model: small, fast_duty: 255, slow_duty: 140, min_start_duty: 110, slow_ml_per_sec: 0.75, slow_finish_ml: 2.0}
+
+logging:
+  debug: true                   # debug lines (scale readings, cup-check decisions, Octopus G-code + replies, pumps,
+                                # order state changes) in the journal: journalctl -u cocktail -f. Admin -> Machine has a
+                                # "Debug logging" switch that overrides this and is remembered.

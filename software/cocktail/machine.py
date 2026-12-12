@@ -15,6 +15,8 @@ import time
 from typing import Any, Callable
 
 from .config import drink_emoji, list_profiles, load_recipes
+from . import debuglog
+from .debuglog import dbg
 from .recipes_user import (OVERLAY_KEY, apply_overlay, build_drink, build_ingredient, load_overlay, slugify,
                            unique_id)
 from .carousel import InterlockError, Interlocks, SpinMixer, Turntable
@@ -48,6 +50,7 @@ class Machine:
         store.seed_pumps(cfg.get("pumps", []))
         self.hw = hardware or build_hardware(cfg)
         self.bank, self.inputs, self.indicator = self.hw.pumps, self.hw.inputs, self.hw.indicator
+        self._install_debug_hooks()
         self.pump_cfg = {int(p["id"]): dict(p) for p in cfg.get("pumps", [])}
         self._load_pump_speeds()
         self.car = cfg["carousel"]
@@ -59,6 +62,14 @@ class Machine:
         # per-stop empty-puck readings learned in Admin ("Use as empty puck"); they override puck_g for that scale
         self.puck_by_pos: dict[int, float] = {int(k): float(v) for k, v in
                                               (store.get_setting("puck_g_by_pos", {}) or {}).items()}
+        # cup check timing: settle after the move, then poll until N consecutive readings are >= threshold and stable
+        self.cup_settle_s = float(store.get_setting("cup_settle_s", sd.get("cup_settle_s", 1.0)))
+        self.cup_timeout_s = float(store.get_setting("cup_timeout_s", sd.get("cup_timeout_s", 4.0)))
+        self.cup_consecutive = int(store.get_setting("cup_consecutive", sd.get("cup_consecutive", 3)))
+        self.cup_stable_g = float(store.get_setting("cup_stable_g", sd.get("cup_stable_g", 3.0)))
+        self.debug_on = bool(store.get_setting("debug_logging", (cfg.get("logging") or {}).get("debug", True)))
+        debuglog.set_debug(self.debug_on)
+        store.trace = self._trace_order
         self.scale_specs = {int(x["pos"]): dict(x) for x in (cfg["hardware"].get("scales") or [])}
         for pos, spec in self.scale_specs.items():                 # Admin on/off beats config
             spec["enabled"] = bool(store.get_setting(f"scale{pos}_enabled", spec.get("enabled", False)))
@@ -964,7 +975,9 @@ class Machine:
             time.sleep(0.02)
         k = self._express_k()
         self._set_state("moving", "Turntable moving" if k == 1 else f"Turntable moving {k} stations")
+        dbg(log, "TURNTABLE move %d station(s) from index %d (X=%.3f)", k, self.tt.index, self.tt.x)
         self.tt.advance(k)
+        dbg(log, "TURNTABLE arrived index %d (X=%.3f, on_stop=%s)", self.tt.index, self.tt.x, self.tt.on_stop)
         self._after_move()
         return True
 
@@ -1121,6 +1134,139 @@ class Machine:
             msg += " - that is below an empty puck: is the puck missing, or was the scale tared with the puck on it?"
         return msg
 
+
+    # ------------------------------------------------------------ debug logging
+    def _install_debug_hooks(self) -> None:
+        """Log pump on/off (channel, duty, run time) and Octopus commands / replies while debug logging is on."""
+        bank = self.bank
+        orig_level = bank.set_level
+
+        def set_level(pump_id: int, level: int, _orig=orig_level, _bank=bank) -> None:
+            was_on = _bank.is_on(pump_id)
+            since = _bank._on_since.get(pump_id)
+            _orig(pump_id, level)
+            if not debuglog.ENABLED:
+                return
+            now_on = _bank.is_on(pump_id)
+            out = _bank.outputs.get(pump_id, "?")
+            if now_on and (not was_on or _bank.level(pump_id) != level):
+                dbg(log, "PUMP %s (%s) ON duty %s", pump_id, out, _bank.level(pump_id))
+            elif was_on and not now_on:
+                ran = time.monotonic() - since if since else 0.0
+                dbg(log, "PUMP %s (%s) OFF after %.2f s", pump_id, out, ran)
+
+        bank.set_level = set_level  # type: ignore[method-assign]
+        oc = getattr(self.hw, "octopus", None)
+        if oc is not None and hasattr(oc, "command"):
+            orig_cmd = oc.command
+
+            def command(cmd: str, timeout: float | None = None, _orig=orig_cmd):
+                if not debuglog.ENABLED:
+                    return _orig(cmd, timeout)
+                t0 = time.monotonic()
+                try:
+                    rep = _orig(cmd, timeout)
+                except Exception as exc:
+                    dbg(log, "OCTOPUS >> %s  !! %s: %s", cmd, type(exc).__name__, exc)
+                    raise
+                if not str(cmd).startswith(("M105", "M114")) or debuglog.ENABLED:
+                    dbg(log, "OCTOPUS >> %s  << %s  (%.2f s)", cmd, " | ".join(str(x) for x in rep) or "ok",
+                        time.monotonic() - t0)
+                return rep
+
+            oc.command = command  # type: ignore[method-assign]
+
+    def _trace_order(self, oid: int, fields: dict[str, Any], prev: dict[str, Any] | None) -> None:
+        if not debuglog.ENABLED or prev is None:
+            return
+        if "status" in fields and fields["status"] != prev.get("status"):
+            dbg(log, "ORDER #%s %s: %s -> %s%s", oid, prev.get("drink_name", ""), prev.get("status"), fields["status"],
+                f" ({fields['message']})" if fields.get("message") else "")
+        elif "station" in fields and fields["station"] != prev.get("station"):
+            dbg(log, "ORDER #%s station %s -> %s", oid, prev.get("station"), fields["station"])
+
+    def set_debug(self, on: bool) -> dict[str, Any]:
+        self.debug_on = bool(on)
+        self.store.set_setting("debug_logging", self.debug_on)
+        debuglog.set_debug(self.debug_on)
+        log.info("Debug logging %s", "ON" if self.debug_on else "OFF")
+        return {"debug": self.debug_on}
+
+    # ------------------------------------------------------------ settled cup check
+    def _read_scale(self, sc) -> tuple[float | None, float | None]:
+        """(raw, grams) from a fresh read (the HX711 driver keeps no cache: every call waits for new conversions)."""
+        raw = sc.read_raw()
+        if raw is None:
+            return None, None
+        return raw, (raw - sc.offset) / sc.scale_factor
+
+    def check_cup(self, station: str | int, label: str = "", settle: bool = True,
+                  empty_ok: bool = False) -> dict[str, Any]:
+        """Has a cup arrived at this station?  Waits cup_settle_s (table vibration / HX711 averaging), then polls
+        for up to cup_timeout_s and passes as soon as cup_consecutive readings in a row are >= threshold AND stable
+        (spread <= cup_stable_g). Fails only when the timeout runs out. Returns present (True/False/None = no scale),
+        last/max grams, readings, seconds."""
+        sc = self.scale_at(station)
+        res: dict[str, Any] = {"present": None, "last": None, "max": None, "readings": 0, "seconds": 0.0}
+        if sc is None:
+            return res
+        pos = self._station_pos(station)
+        need = self.cup_threshold_g(pos)
+        label = label or self.tt.labels[pos]
+        sp = self.sim_speed if self.sim else 1.0
+        t0 = time.monotonic()
+        if settle and self.cup_settle_s > 0:
+            time.sleep(self.cup_settle_s / sp)
+        window: list[float] = []
+        none_reads = 0
+        while True:
+            raw, g = self._read_scale(sc)
+            res["readings"] += 1
+            if g is None:
+                none_reads += 1
+                window.clear()
+            else:
+                res["last"] = g
+                res["max"] = g if res["max"] is None else max(res["max"], g)
+                window.append(g)
+                window = window[-self.cup_consecutive:]
+                ok = (len(window) >= self.cup_consecutive and all(v >= need for v in window)
+                      and max(window) - min(window) <= self.cup_stable_g)
+                dbg(log, "CUP CHECK %s: raw %s = %.1f g, threshold %.1f g -> %s (run of %d/%d, t=%.2f s)", label,
+                    f"{raw:.0f}" if raw is not None else "-", g, need, "above" if g >= need else "below",
+                    sum(1 for v in window if v >= need) if ok or g >= need else 0, self.cup_consecutive,
+                    (time.monotonic() - t0) * sp)
+                if ok:
+                    res["present"] = True
+                    break
+                if empty_ok and (len(window) >= self.cup_consecutive and all(v < need for v in window)
+                                 and max(window) - min(window) <= self.cup_stable_g):
+                    res["present"] = False          # confidently empty: no need to wait out the timeout
+                    break
+            el = (time.monotonic() - t0) * sp
+            if el >= (self.cup_settle_s if settle else 0.0) + self.cup_timeout_s or self._stop.is_set():
+                res["present"] = None if (res["last"] is None and none_reads) else False
+                break
+            if self.inputs.estop_pressed():
+                res["present"] = False if res["last"] is not None else None
+                break
+            time.sleep(0.1 / sp)
+        res["seconds"] = (time.monotonic() - t0) * sp
+        log_fn = dbg if debuglog.ENABLED else (lambda *a: None)
+        log_fn(log, "CUP CHECK %s decision: %s after %.2f s, %d readings, last %s g, max %s g, threshold %.1f g",
+               label, {True: "CUP PRESENT", False: "NO CUP", None: "no reading"}[res["present"]], res["seconds"],
+               res["readings"], f"{res['last']:.1f}" if res["last"] is not None else "-",
+               f"{res['max']:.1f}" if res["max"] is not None else "-", need)
+        return res
+
+    def cup_fail_text(self, res: dict[str, Any], station: str | int, label: str) -> str:
+        if res["last"] is None:
+            return f"scale {label} gives no reading"
+        txt = self.cup_problem(res["last"], station, label)
+        if res["max"] is not None:
+            txt += f"; last {res['last']:.0f} g, max {res['max']:.0f} g over {res['seconds']:.1f} s"
+        return txt
+
     def glass_at(self, station: str | int) -> bool | None:
         """True/False from the load cell at that position, None when it isn't weighed."""
         sc = self.scale_at(station)
@@ -1130,7 +1276,8 @@ class Machine:
         return None if g is None else g >= self.cup_threshold_g(self._station_pos(station))
 
     def cup_settings(self, puck_g: float | None = None, cup_min_g: float | None = None,
-                     learn_pos: int | None = None) -> dict[str, Any]:
+                     learn_pos: int | None = None, settle_s: float | None = None, timeout_s: float | None = None,
+                     consecutive: int | None = None, stable_g: float | None = None) -> dict[str, Any]:
         """Admin: set the default empty-puck reading / minimum cup weight. learn_pos = take THAT scale's empty-puck
         reading from the scale itself (put an EMPTY puck, no cup, on it first)."""
         if learn_pos is not None:
@@ -1152,12 +1299,34 @@ class Machine:
                 raise ValueError("minimum cup weight must be 1-2000 g")
             self.cup_min_g = float(cup_min_g)
             self.store.set_setting("cup_min_g", self.cup_min_g)
+        if settle_s is not None:
+            if not 0 <= float(settle_s) <= 10:
+                raise ValueError("settle delay must be 0-10 s")
+            self.cup_settle_s = float(settle_s)
+            self.store.set_setting("cup_settle_s", self.cup_settle_s)
+        if timeout_s is not None:
+            if not 0.5 <= float(timeout_s) <= 30:
+                raise ValueError("cup check timeout must be 0.5-30 s")
+            self.cup_timeout_s = float(timeout_s)
+            self.store.set_setting("cup_timeout_s", self.cup_timeout_s)
+        if consecutive is not None:
+            if not 1 <= int(consecutive) <= 20:
+                raise ValueError("consecutive readings must be 1-20")
+            self.cup_consecutive = int(consecutive)
+            self.store.set_setting("cup_consecutive", self.cup_consecutive)
+        if stable_g is not None:
+            if not 0.1 <= float(stable_g) <= 100:
+                raise ValueError("stability band must be 0.1-100 g")
+            self.cup_stable_g = float(stable_g)
+            self.store.set_setting("cup_stable_g", self.cup_stable_g)
         self.publish(force=True)
         return self.cup_info()
 
     def cup_info(self) -> dict[str, Any]:
         return {"puck_g": self.puck_g, "cup_min_g": self.cup_min_g, "threshold_g": self.cup_threshold_g(),
-                "by_pos": {str(k): v for k, v in self.puck_by_pos.items()}}
+                "by_pos": {str(k): v for k, v in self.puck_by_pos.items()},
+                "settle_s": self.cup_settle_s, "timeout_s": self.cup_timeout_s, "consecutive": self.cup_consecutive,
+                "stable_g": self.cup_stable_g, "debug": self.debug_on}
 
     # ------------------------------------------------------------ stations
     def _load(self, slot: int, others_done: threading.Event) -> None:
@@ -1218,7 +1387,12 @@ class Machine:
             v = self.glass_at("load")
             return bool(v)
         has_sensor = self.glass_at("load") is not None
-        seen_empty = not ir_read()
+        if has_sensor and self.scale_at("load") is not None:
+            # the table just moved: let it settle and take a stable reading before deciding "old cup left behind"
+            first = self.check_cup("load", "S", empty_ok=True)["present"]
+            seen_empty = not bool(first)
+        else:
+            seen_empty = not ir_read()
         present_since = None
         if not seen_empty:
             if world and world.auto_glass:
@@ -1232,6 +1406,7 @@ class Machine:
                                                              "then " + self.load_prompt(order).lower() + seen)
                 self.publish(force=True)
         self.inputs.button_pressed()
+        t0 = time.monotonic()          # the settle check above doesn't count against the guest's placement time
         while not self._stop.is_set():
             if self.inputs.estop_pressed():
                 return "estop"
@@ -1277,7 +1452,7 @@ class Machine:
                 st["mix"] = True
                 self._note(oid, "Spin-mix is switched off - skipped mixing")
                 return
-            present = self.glass_at("mix")
+            present = self.check_cup("mix", "B")["present"] if self.scale_at("mix") is not None else None
             if present is False:
                 st["mix"] = True
                 self._note(oid, "No cup seen at the spin-mix station - skipped mixing")
@@ -1305,14 +1480,11 @@ class Machine:
         baseline = None
         scale = self.scale_at("pour")
         if scale is not None:
-            g = scale.grams()
-            need = self.cup_threshold_g(self._station_pos("pour"))
-            if g is not None and g < need:
-                time.sleep(0.5 / self.sim_speed)
-                g = scale.grams()
-                if g is not None and g < need:
-                    self._fail_slot(oid, "No cup on the pour station: " + self.cup_problem(g, "pour", "N"))
-                    return
+            chk = self.check_cup("pour", "N")             # settle, then poll: passes early, fails only after the timeout
+            g = chk["last"] if chk["last"] is not None else scale.grams()
+            if chk["present"] is False:
+                self._fail_slot(oid, "No cup on the pour station: " + self.cup_fail_text(chk, "pour", "N"))
+                return
             baseline = g
 
         def on_progress(p: float, _d: dict[int, float]) -> None:
@@ -1549,6 +1721,24 @@ class Machine:
                 self.publish(force=True)
                 self._sleep(pause_s)
         self._maint("Turntable test lap", run)
+
+    def turntable_set_home_here(self) -> dict[str, Any]:
+        """Admin: 'the table is exactly at station 1 (S) right now' -> home offset = current angle - switch trigger (X=0).
+        Station 1 is index 0, so home_offset = X - offset_of_stop_0, wrapped to (-180, 180]. Stays homed."""
+        tt = self.tt
+        if not tt.homed:
+            raise RuntimeError("Home the turntable first")
+        off = tt.x - tt.offsets[0]
+        off = (off + 180.0) % 360.0 - 180.0
+        if off <= -180.0:
+            off += 360.0
+        tt.home_offset = round(off, 3)
+        self.store.set_setting("tt_home_offset_deg", tt.home_offset)
+        tt.index = 0
+        tt.on_stop = True
+        log.info("Home offset set from current position: %.3f deg (X=%.3f)", tt.home_offset, tt.x)
+        self.publish(force=True)
+        return tt.settings() | {"x": round(tt.x, 3)}
 
     def turntable_save_offset(self) -> dict[str, Any]:
         r = self.tt.save_offset_here()

@@ -96,7 +96,8 @@ function fillForms(d){
   const t=d.turntable, sp=d.spin;
   setv("#t_spd",t.steps_per_deg); setv("#t_speed",t.speed_deg_s); setv("#t_acc",t.accel_deg_s2); setv("#t_hoff",t.home_offset_deg);
   $("#t_offs").innerHTML=t.offsets_deg.map((v,i)=>`<label class="field">Offset ${t.labels[i]} °<input data-off="${i}" type="number" step="0.05" value="${v}"></label>`).join("");
-  if(d.cup){ setv("#c_puck",d.cup.puck_g); setv("#c_min",d.cup.cup_min_g); }
+  if(d.cup){ setv("#c_puck",d.cup.puck_g); setv("#c_min",d.cup.cup_min_g); setv("#c_settle",d.cup.settle_s); setv("#c_timeout",d.cup.timeout_s); setv("#c_consec",d.cup.consecutive); setv("#c_stable",d.cup.stable_g); }
+  if(d.debug!==undefined) $("#dbgon").checked=!!d.debug;
   setv("#s_park",sp.park_deg); setv("#s_eng",sp.engage_deg); setv("#s_rpm",sp.wheel_rpm); setv("#s_rev",sp.reverse_s); setv("#s_acc",sp.accel_deg_s2);
   formsFor=true;
 }
@@ -177,7 +178,9 @@ $("#dopark").onclick=()=>act("/api/admin/spin/park",null,"Arm parked");
 $("#doengage").onclick=()=>servoTo(data.spin.engage_deg).then(()=>{toast("Arm engaged - table locked");refresh();});
 $("#spinsave").onclick=()=>act("/api/admin/spin/settings",{park_deg:+$("#s_park").value,engage_deg:+$("#s_eng").value,wheel_rpm:+$("#s_rpm").value,reverse_s:+$("#s_rev").value,accel_deg_s2:+$("#s_acc").value},"Spin settings saved").then(()=>formsFor=null);
 $("#spinen").onchange=e=>act("/api/admin/spin/enable",{enabled:e.target.checked},e.target.checked?"Spin-mix enabled":"Spin-mix disabled - recipes will skip mixing");
-$("#cupsave").onclick=()=>act("/api/admin/cup",{puck_g:+$("#c_puck").value,cup_min_g:+$("#c_min").value},"Cup detection saved").then(()=>formsFor=null);
+$("#cupsave").onclick=()=>act("/api/admin/cup",{puck_g:+$("#c_puck").value,cup_min_g:+$("#c_min").value,settle_s:+$("#c_settle").value,timeout_s:+$("#c_timeout").value,consecutive:+$("#c_consec").value,stable_g:+$("#c_stable").value},"Cup detection saved").then(()=>formsFor=null);
+$("#dbgon").onchange=e=>act("/api/admin/debug",{enabled:e.target.checked},e.target.checked?"Debug logging on":"Debug logging off");
+$("#sethome").onclick=()=>confirm("Is station 1 (S) exactly where it should be right now?")&&act("/api/admin/turntable/set-home-here",null,"Home offset saved from the current position").then(()=>formsFor=null);
 $("#spintest").onclick=()=>act("/api/admin/spin/test",{seconds:+$("#spinsec").value,engage:$("#spineng").checked},"Mix test running");
 const svSend=us=>act("/api/admin/servo",{controller:$("#sv_ctl").value,channel:+$("#sv_ch").value,us});
 $("#sv_go").onclick=()=>svSend(+$("#sv_us").value);

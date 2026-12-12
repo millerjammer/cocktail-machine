@@ -128,7 +128,8 @@ def main() -> None:
             sys.exit(f"guest/admin/kiosk ports must differ: {ports}")
         for p in ports.values():
             _check_free(host, p)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    from .debuglog import setup_logging
+    setup_logging()          # stdout -> systemd journal; level is set by the debug flag (config logging.debug / Admin)
     print(banner(cfg, ports, single), flush=True)
     open_browser = args.open_browser or (os.environ.get("COCKTAIL_OPEN_BROWSER") == "1" and not args.no_browser)
     if open_browser:

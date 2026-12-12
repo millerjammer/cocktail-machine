@@ -58,6 +58,7 @@ PUMP_FIELDS = {"gpio", "ingredient", "ml_per_sec", "capacity_ml", "level_ml", "e
 class Store:
     def __init__(self, path: str):
         self.path = path
+        self.trace = None                           # optional callback(order_id, fields, previous_row) for debug logging
         self.lock = threading.RLock()
         self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.conn.row_factory = sqlite3.Row
@@ -163,6 +164,11 @@ class Store:
     def update_order(self, order_id: int, **fields: Any) -> None:
         if not fields:
             return
+        if self.trace is not None:
+            try:
+                self.trace(order_id, fields, self.get_order(order_id))
+            except Exception:                       # tracing must never break an order update
+                pass
         cols = ", ".join(f"{k}=?" for k in fields)
         self._x(f"UPDATE orders SET {cols} WHERE id=?", (*fields.values(), order_id))
 
