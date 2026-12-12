@@ -157,7 +157,7 @@ Works on a phone and an iPad. Settings persist in the DB (`settings` table) and 
   `config.yaml` and overridden in Admin (stored in the DB). A pour runs at fast duty for the bulk and slow duty for the last
   N ml; a dose ≤ N ml is all slow. By weight: switch to slow when the scale reaches target − N ml. Big pumps 1–4 are on/off.
   Firmware kickstart (150 ms full power) applies on every start from off.
-* Glass detection at S uses the S scale (`glass_min_g`, default 8 g, low enough for a plastic cup). Without a scale at S, a
+* Cup detection (S pickup check and the N pre-pour check): the scales read the WHOLE weight on the pad, so a cup is present when the reading is >= **empty puck + cup minimum** (`hardware.scale_defaults.puck_g` 103 g + `cup_min_g` 10 g = 113 g). Admin → Load cells edits both (persisted, beats config) and **Use as empty puck** measures the puck for one scale (redo after a Tare). A failed check reports measured vs needed grams. The spin station has an on/off tick box in Admin → Spin-mix (`POST /api/admin/spin/enable`); off = recipes skip mixing. Glass detection at S uses the S scale. Without a scale at S, a
   glass is assumed when the guest presses "Go" and a pickup is assumed after `pickup_hold_s`.
 
 ## Scheduler in one paragraph

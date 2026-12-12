@@ -141,6 +141,12 @@ class WeighCal(BaseModel):
     speed: str = Field(default="fast", pattern="^(fast|slow)$")
 
 
+class CupIn(BaseModel):
+    puck_g: float | None = Field(default=None, ge=0, le=5000)       # what an EMPTY puck reads
+    cup_min_g: float | None = Field(default=None, ge=1, le=2000)    # extra grams above the puck that mean "cup present"
+    learn_pos: int | None = Field(default=None, ge=0, le=5)         # take puck_g from the scale at this stop
+
+
 class ProfileIn(BaseModel):
     profile: str = Field(min_length=1, max_length=32)
 
@@ -448,6 +454,7 @@ def _admin_routes(app: FastAPI, M, require_admin, bad, cfg: dict[str, Any], rt: 
         snap["url"] = public_url(cfg) + "/"
         snap["urls"] = rt.urls()
         snap["glass_min_g"] = m.glass_min_g
+        snap["cup"] = m.cup_info()
         return snap
 
     # ---------------------------------------------------------------- pumps
@@ -555,6 +562,13 @@ def _admin_routes(app: FastAPI, M, require_admin, bad, cfg: dict[str, Any], rt: 
     def scales():
         return M().scales_info()
 
+    @app.post("/api/admin/cup", dependencies=admin)
+    def cup_settings(body: CupIn):
+        try:
+            return M().cup_settings(**body.model_dump())
+        except ValueError as exc:
+            raise bad(exc)
+
     @app.post("/api/admin/scales/{pos}/enable", dependencies=admin)
     def scale_enable(pos: int, body: EnableIn):
         try:
@@ -629,6 +643,10 @@ def _admin_routes(app: FastAPI, M, require_admin, bad, cfg: dict[str, Any], rt: 
     @app.post("/api/admin/spin/settings", dependencies=admin)
     def spin_settings(body: SpinSettings):
         return maint(M().spin_settings, **body.model_dump(exclude_none=True))
+
+    @app.post("/api/admin/spin/enable", dependencies=admin)
+    def spin_enable(body: EnableIn):
+        return maint(M().spin_enable, body.enabled)
 
     @app.post("/api/admin/spin/servo", dependencies=admin)
     def spin_servo(body: DegIn):

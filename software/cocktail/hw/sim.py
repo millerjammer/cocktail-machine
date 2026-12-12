@@ -16,6 +16,7 @@ log = logging.getLogger("cocktail.sim")
 
 
 class SimWorld:
+    PUCK_G = 103.0                          # an empty puck on the pad (the real scales read puck + cup)
     GLASS_G = 30.0                          # plastic cup + hand-added ice (what the load cell sees)
 
     def __init__(self, slots: int, stations: dict[str, int], sim_speed: float = 1.0):
@@ -161,7 +162,7 @@ class SimSlotScale(ScaleBase):
             if w.moving:
                 return 0.0
             s = w.slot_at(self.pos)
-            return (w.GLASS_G + w.grams[s]) if w.glass[s] else 0.0
+            return w.PUCK_G + ((w.GLASS_G + w.grams[s]) if w.glass[s] else 0.0)
 
 
 class SimPin(DigitalOut):

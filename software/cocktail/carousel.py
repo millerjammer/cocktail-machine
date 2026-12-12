@@ -315,7 +315,7 @@ class SpinMixer:
                 setattr(self, attr, float(s[key]))
 
     def settings(self) -> dict[str, Any]:
-        return {"park_deg": self.park_deg, "engage_deg": self.engage_deg, "wheel_rpm": self.rpm,
+        return {"enabled": self.enabled, "park_deg": self.park_deg, "engage_deg": self.engage_deg, "wheel_rpm": self.rpm,
                 "puck_rpm": round(self.rpm * 52.4 / 90.0), "reverse_s": self.reverse_s, "accel_deg_s2": self.accel,
                 "servo": self.servo.name if self.servo else None,
                 "controller": self.servo.spec.get("controller") if self.servo else None,

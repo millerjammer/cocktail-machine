@@ -50,7 +50,13 @@ class Machine:
         self._load_pump_speeds()
         self.car = cfg["carousel"]
         sd = cfg["hardware"].get("scale_defaults") or {}
-        self.glass_min_g = float(sd.get("glass_min_g", 60))
+        # cup detection: the load cells read the WHOLE puck+cup weight, so a cup is present when the reading is at
+        # least (empty-puck reading + cup_min_g). Both are Admin-editable (Admin -> Load cells) and persisted.
+        self.puck_g = float(store.get_setting("puck_g", sd.get("puck_g", 103.0)))
+        self.cup_min_g = float(store.get_setting("cup_min_g", sd.get("cup_min_g", 10.0)))
+        # per-stop empty-puck readings learned in Admin ("Use as empty puck"); they override puck_g for that scale
+        self.puck_by_pos: dict[int, float] = {int(k): float(v) for k, v in
+                                              (store.get_setting("puck_g_by_pos", {}) or {}).items()}
         self.scale_specs = {int(x["pos"]): dict(x) for x in (cfg["hardware"].get("scales") or [])}
         for pos, spec in self.scale_specs.items():                 # Admin on/off beats config
             spec["enabled"] = bool(store.get_setting(f"scale{pos}_enabled", spec.get("enabled", False)))
@@ -67,6 +73,7 @@ class Machine:
         self.il = Interlocks(self.hw)
         self.tt = Turntable(self.hw, cfg, self.il, settings)
         self.mixer = SpinMixer(self.hw, cfg, self.il, self.sim_speed, settings)
+        self.mixer.enabled = bool(store.get_setting("spin_enabled", self.mixer.enabled))    # Admin on/off beats config
         self.octo_error = ""
         if self.hw.world is not None and self.hw.extra.get("hybrid"):
             # hybrid (real Octopus): no simulated physics - the sim view follows the app's commanded table angle
@@ -899,13 +906,71 @@ class Machine:
             return None
         return self.hw.scales.get(pos)
 
+    def _station_pos(self, station: str | int) -> int:
+        return self.car["stations"][station] if isinstance(station, str) else int(station)
+
+    def puck_for(self, pos: int) -> float:
+        """What an EMPTY puck reads on the scale at this stop."""
+        return self.puck_by_pos.get(int(pos), self.puck_g)
+
+    def cup_threshold_g(self, pos: int | None = None) -> float:
+        """Reading (g, puck included) at or above which a cup counts as present."""
+        return (self.puck_g if pos is None else self.puck_for(pos)) + self.cup_min_g
+
+    @property
+    def glass_min_g(self) -> float:
+        return self.cup_threshold_g()
+
+    def cup_problem(self, grams: float | None, station: str | int = "pour", label: str = "") -> str:
+        """Plain-words explanation of a failed cup check: measured grams vs what a cup should read."""
+        pos = self._station_pos(station)
+        puck, need = self.puck_for(pos), self.cup_threshold_g(pos)
+        where = f"scale {label} " if label else "scale "
+        if grams is None:
+            return f"{where}gives no reading"
+        msg = (f"{where}reads {grams:.0f} g but a cup needs at least {need:.0f} g "
+               f"(empty puck {puck:.0f} g + cup {self.cup_min_g:.0f} g)")
+        if grams < puck - self.cup_min_g:
+            msg += " - that is below an empty puck: is the puck missing, or was the scale tared with the puck on it?"
+        return msg
+
     def glass_at(self, station: str | int) -> bool | None:
         """True/False from the load cell at that position, None when it isn't weighed."""
         sc = self.scale_at(station)
         if sc is None:
             return None
         g = sc.grams()
-        return None if g is None else g >= self.glass_min_g
+        return None if g is None else g >= self.cup_threshold_g(self._station_pos(station))
+
+    def cup_settings(self, puck_g: float | None = None, cup_min_g: float | None = None,
+                     learn_pos: int | None = None) -> dict[str, Any]:
+        """Admin: set the default empty-puck reading / minimum cup weight. learn_pos = take THAT scale's empty-puck
+        reading from the scale itself (put an EMPTY puck, no cup, on it first)."""
+        if learn_pos is not None:
+            sc = self._scale(learn_pos)
+            g = sc.grams()
+            if g is None:
+                raise ValueError("scale is not responding")
+            self.puck_by_pos[int(learn_pos)] = round(g, 1)
+            self.store.set_setting("puck_g_by_pos", {str(k): v for k, v in self.puck_by_pos.items()})
+        if puck_g is not None:
+            if not 0 <= float(puck_g) <= 5000:
+                raise ValueError("empty-puck weight must be 0-5000 g")
+            self.puck_g = float(puck_g)
+            self.store.set_setting("puck_g", self.puck_g)
+            self.puck_by_pos.clear()              # typing a weight means "this applies to every scale"
+            self.store.set_setting("puck_g_by_pos", {})
+        if cup_min_g is not None:
+            if not 1 <= float(cup_min_g) <= 2000:
+                raise ValueError("minimum cup weight must be 1-2000 g")
+            self.cup_min_g = float(cup_min_g)
+            self.store.set_setting("cup_min_g", self.cup_min_g)
+        self.publish(force=True)
+        return self.cup_info()
+
+    def cup_info(self) -> dict[str, Any]:
+        return {"puck_g": self.puck_g, "cup_min_g": self.cup_min_g, "threshold_g": self.cup_threshold_g(),
+                "by_pos": {str(k): v for k, v in self.puck_by_pos.items()}}
 
     # ------------------------------------------------------------ stations
     def _load(self, slot: int, others_done: threading.Event) -> None:
@@ -973,8 +1038,12 @@ class Machine:
             if world and world.auto_glass:
                 world.remove_glass("load")      # simulated host clears a leftover glass
             else:
+                g_now = self.scale_at("load").grams() if self.scale_at("load") is not None else None
+                empty_g = self.puck_for(self._station_pos("load"))
+                seen = (f" (scale S reads {g_now:.0f} g, an empty puck reads {empty_g:.0f} g)"
+                        if g_now is not None else "")
                 self.store.update_order(order["id"], message="Please remove the old glass from the front holder, "
-                                                             "then place yours")
+                                                             "then place yours" + seen)
                 self.publish(force=True)
         self.inputs.button_pressed()
         while not self._stop.is_set():
@@ -1018,6 +1087,10 @@ class Machine:
         if station == "pour":
             self._pour(oid, d, st)
         elif station == "mix":
+            if not self.mixer.enabled:            # spin station switched off in Admin: the drink is simply done
+                st["mix"] = True
+                self._note(oid, "Spin-mix is switched off - skipped mixing")
+                return
             present = self.glass_at("mix")
             if present is False:
                 st["mix"] = True
@@ -1047,11 +1120,12 @@ class Machine:
         scale = self.scale_at("pour")
         if scale is not None:
             g = scale.grams()
-            if g is not None and g < self.glass_min_g:
+            need = self.cup_threshold_g(self._station_pos("pour"))
+            if g is not None and g < need:
                 time.sleep(0.5 / self.sim_speed)
                 g = scale.grams()
-                if g is not None and g < self.glass_min_g:
-                    self._fail_slot(oid, "No cup on the pour station")
+                if g is not None and g < need:
+                    self._fail_slot(oid, "No cup on the pour station: " + self.cup_problem(g, "pour", "N"))
                     return
             baseline = g
 
@@ -1351,6 +1425,24 @@ class Machine:
                 pass
         return m.settings()
 
+    def spin_enable(self, enabled: bool) -> dict[str, Any]:
+        """Admin: switch the spin-mix station on / off (persisted). Off = recipes skip mixing, the arm is parked."""
+        m = self.mixer
+        enabled = bool(enabled)
+        if m.busy:
+            raise RuntimeError("spin-mix is running - wait for it to finish")
+        if not enabled and m.enabled and m.servo is not None and m.arm != "parked":
+            if not self.hw_lock.acquire(timeout=0.5):
+                raise RuntimeError("Machine is busy - the spin arm is not parked; pause the bar first")
+            try:
+                m.park()                          # park while still 'enabled' so the servo really moves
+            finally:
+                self.hw_lock.release()
+        m.enabled = enabled
+        self.store.set_setting("spin_enabled", enabled)
+        self.publish(force=True)
+        return m.settings()
+
     def spin_servo(self, deg: float) -> dict[str, Any]:
         """Live slider: move the arm servo now (refused while the table moves or the bar is busy)."""
         if self.mixer.busy:
@@ -1579,6 +1671,7 @@ class Machine:
             role = {v: k for k, v in self.car["stations"].items()}.get(pos, "")
             out.append({"pos": pos, "label": self.tt.labels[pos], "role": role, "configured": bool(spec),
                         "enabled": on, "present": sc is not None, "grams": g, "raw": raw,
+                        "cup": None if g is None else g >= self.cup_threshold_g(pos), "puck_g": self.puck_for(pos),
                         "scale_factor": sc.scale_factor if sc else None, "offset": sc.offset if sc else None,
                         "pins": {"dout": spec.get("dout_gpio"), "sck": spec.get("sck_gpio")}})
         return out

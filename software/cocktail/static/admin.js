@@ -38,6 +38,7 @@ function render(){
   const sp=d.spin, mx=d.mix;
   $("#spininfo").innerHTML=`<span>Arm</span><b>${mx.arm==="parked"?"parked ✓":`<span class="bad">${esc(mx.arm)}</span>`}</b><span>Wheel</span><b>${mx.spinning?"spinning":"still"} · ${f1(sp.wheel_rpm,0)} rpm (≈${sp.puck_rpm} rpm at the puck)</b>
     <span>Servo</span><b>${esc(sp.controller)} ch ${sp.channel} · park ${sp.park_deg}° · engage ${sp.engage_deg}°</b>`;
+  $("#spinen").checked=!!mx.enabled;
   const arm=d.servos?.servos?.[sp.servo]; if(arm && !slideBusy){ $("#servoslider").value=arm.angle??sp.park_deg; $("#servodeg").textContent=f1(arm.angle??sp.park_deg,1); }
   $("#servos").textContent=Object.entries(d.servos?.servos||{}).map(([k,v])=>`${k}: ${v.controller} ch${v.channel} ${v.us?Math.round(v.us)+" µs":"off"}`).join(" · ")+" · controllers: "+Object.entries(d.servos?.controllers||{}).map(([k,v])=>`${k} ${v}`).join(", ");
   if(!formsFor) fillForms(d);
@@ -94,6 +95,7 @@ function fillForms(d){
   const t=d.turntable, sp=d.spin;
   setv("#t_spd",t.steps_per_deg); setv("#t_speed",t.speed_deg_s); setv("#t_acc",t.accel_deg_s2); setv("#t_hoff",t.home_offset_deg);
   $("#t_offs").innerHTML=t.offsets_deg.map((v,i)=>`<label class="field">Offset ${t.labels[i]} °<input data-off="${i}" type="number" step="0.05" value="${v}"></label>`).join("");
+  if(d.cup){ setv("#c_puck",d.cup.puck_g); setv("#c_min",d.cup.cup_min_g); }
   setv("#s_park",sp.park_deg); setv("#s_eng",sp.engage_deg); setv("#s_rpm",sp.wheel_rpm); setv("#s_rev",sp.reverse_s); setv("#s_acc",sp.accel_deg_s2);
   formsFor=true;
 }
@@ -105,10 +107,11 @@ function renderScales(list){
     list.forEach(s=>{const e=document.querySelector(`[data-g="${s.pos}"]`); if(e) e.textContent=s.grams==null?"–":f1(s.grams)+" g";}); return; }
   $("#scales").innerHTML=list.map(s=>`<tr><td><b>${s.label}</b> <span class="muted small">${esc(s.role||"")}</span></td>
     <td><input type="checkbox" data-sen="${s.pos}" ${s.enabled?"checked":""} ${s.configured?"":"disabled"} style="width:auto"></td>
-    <td><b data-g="${s.pos}">${s.enabled?(s.grams==null?"no reading":f1(s.grams)+" g"):"off"}</b>${s.enabled?`<div class="small muted">raw ${f1(s.raw,0)} · factor ${f1(s.scale_factor,3)}</div>`:""}</td>
-    <td class="row-gap">${s.enabled?`<button class="sbtn" data-tare="${s.pos}">Tare</button><input class="num" data-known="${s.pos}" type="number" value="200" style="width:80px"> g <button class="sbtn" data-cal="${s.pos}">Cal</button>`:""}</td>
+    <td><b data-g="${s.pos}">${s.enabled?(s.grams==null?"no reading":f1(s.grams)+" g"):"off"}</b>${s.enabled&&s.grams!=null?'<div class="small '+(s.cup?"good":"muted")+'">'+(s.cup?"cup detected":"no cup (empty puck ≈ "+f1(s.puck_g,0)+" g)")+"</div>":""}${s.enabled?`<div class="small muted">raw ${f1(s.raw,0)} · factor ${f1(s.scale_factor,3)}</div>`:""}</td>
+    <td class="row-gap">${s.enabled?`<button class="sbtn" data-tare="${s.pos}">Tare</button><button class="sbtn" data-puck="${s.pos}" title="Put an EMPTY puck (no cup) on this scale first">Use as empty puck</button><input class="num" data-known="${s.pos}" type="number" value="200" style="width:80px"> g <button class="sbtn" data-cal="${s.pos}">Cal</button>`:""}</td>
     <td class="small muted">DT ${s.pins?.dout??"–"} · SCK ${s.pins?.sck??"–"}</td></tr>`).join("");
   $$("[data-sen]").forEach(b=>b.onchange=()=>act(`/api/admin/scales/${b.dataset.sen}/enable`,{enabled:b.checked},b.checked?"Scale enabled":"Scale disabled"));
+  $$("[data-puck]").forEach(b=>b.onclick=()=>act("/api/admin/cup",{learn_pos:+b.dataset.puck},"Empty-puck weight saved").then(()=>formsFor=null));
   $$("[data-tare]").forEach(b=>b.onclick=()=>act(`/api/admin/scales/${b.dataset.tare}/tare`,null,"Tared"));
   $$("[data-cal]").forEach(b=>b.onclick=()=>{const g=+document.querySelector(`[data-known="${b.dataset.cal}"]`).value; act(`/api/admin/scales/${b.dataset.cal}/calibrate`,{grams:g},"Scale calibrated");});
 }
@@ -172,6 +175,8 @@ $("#setengage").onclick=()=>act("/api/admin/spin/settings",{engage_deg:+$("#serv
 $("#dopark").onclick=()=>act("/api/admin/spin/park",null,"Arm parked");
 $("#doengage").onclick=()=>servoTo(data.spin.engage_deg).then(()=>{toast("Arm engaged - table locked");refresh();});
 $("#spinsave").onclick=()=>act("/api/admin/spin/settings",{park_deg:+$("#s_park").value,engage_deg:+$("#s_eng").value,wheel_rpm:+$("#s_rpm").value,reverse_s:+$("#s_rev").value,accel_deg_s2:+$("#s_acc").value},"Spin settings saved").then(()=>formsFor=null);
+$("#spinen").onchange=e=>act("/api/admin/spin/enable",{enabled:e.target.checked},e.target.checked?"Spin-mix enabled":"Spin-mix disabled - recipes will skip mixing");
+$("#cupsave").onclick=()=>act("/api/admin/cup",{puck_g:+$("#c_puck").value,cup_min_g:+$("#c_min").value},"Cup detection saved").then(()=>formsFor=null);
 $("#spintest").onclick=()=>act("/api/admin/spin/test",{seconds:+$("#spinsec").value,engage:$("#spineng").checked},"Mix test running");
 const svSend=us=>act("/api/admin/servo",{controller:$("#sv_ctl").value,channel:+$("#sv_ch").value,us});
 $("#sv_go").onclick=()=>svSend(+$("#sv_us").value);
