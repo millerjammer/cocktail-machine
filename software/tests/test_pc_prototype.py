@@ -71,9 +71,12 @@ def test_estop_and_octopus_unplug_recovery(app_client):
     wait_for(lambda: c.get("/healthz").json()["state"] == "manual", timeout=20)
     assert c.post("/api/admin/manual", headers=ADMIN, json={"on": False}).status_code == 200
     wait_for(lambda: c.get("/healthz").json()["state"] == "idle", timeout=20)
-    sim(c, "octopus_unplug")                       # USB pulled: the loop notices, reconnects and re-homes
+    sim(c, "octopus_unplug")                       # USB pulled: the loop notices; nothing re-homes by itself any more
+    wait_for(lambda: c.get("/healthz").json()["state"] == "needs_home", timeout=20)
+    assert not c.get("/api/state").json()["octopus"]["connected"]
+    assert c.post("/api/admin/home", headers=ADMIN).status_code == 200      # the admin presses Home: reconnect + G28
     wait_for(lambda: c.get("/api/state").json()["octopus"]["connected"]
-             and c.get("/healthz").json()["state"] == "idle", timeout=20)
+             and c.get("/healthz").json()["state"] == "manual", timeout=20)
 
 
 def test_empty_bottle_makes_drink_unavailable(app_client):
@@ -166,12 +169,13 @@ def test_live_stream_gzip_and_coalesced(tmp_path):
     import httpx
     s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
     root = pathlib.Path(__file__).resolve().parent.parent
-    p = subprocess.Popen([sys.executable, "-m", "cocktail", "--sim", "--speed", "20", "--port", str(port),
+    p = subprocess.Popen([sys.executable, "-m", "cocktail", "--sim", "--speed", "20", "--single-port", str(port),
                           "--db", str(tmp_path / "s.db"), "--host", "127.0.0.1"], cwd=root,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         base = f"http://127.0.0.1:{port}"
         wait_for(lambda: _ok(base + "/healthz"), timeout=20)
+        httpx.post(base + "/api/admin/resume", headers={"X-Admin-Pin": "2468"})   # the bar boots closed
         with httpx.Client(base_url=base, timeout=10) as c:
             with c.stream("GET", "/api/events", headers={"Accept-Encoding": "gzip"}) as r:
                 assert r.headers.get("content-encoding") == "gzip"

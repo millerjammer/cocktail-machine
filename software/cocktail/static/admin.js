@@ -50,7 +50,7 @@ function render(){
     `<span>${c.pucks-c.pucks_used} of ${c.pucks} pucks free</span>`;
   const t=d.turntable;
   syncMoveButtons();
-  $("#ttinfo").innerHTML=`<span>Homed</span><b>${c.homed?"✓ yes":"<span class='bad'>NO - press Home</span>"}</b>
+  $("#ttinfo").innerHTML=`<span>Homed</span><b>${c.homed?(c.position_assumed?"<span class='muted'>assumed (not homed)</span>":"✓ yes"):"<span class='bad'>NO - press Home</span>"}</b>
     <span>At stop</span><b>${t.on_stop?`index ${c.index} · puck 1 at ${c.labels[c.index]}`:"between stops"}${c.moving?" · moving":""}</b>
     <span>X (table °)</span><b>${f1(t.x,3)}</b><span>Steps/°</span><b>${f1(t.steps_per_deg,4)} <span class="muted">(default ${f1(t.default_steps_per_deg,4)})</span></b>`;
   $("#interlocks").innerHTML=d.interlocks.length?`🔒 Rotation blocked: ${d.interlocks.map(esc).join(", ")}`:`<span class="good">✓ Rotation allowed</span>`;

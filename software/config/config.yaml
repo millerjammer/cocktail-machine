@@ -32,7 +32,9 @@ machine:
   max_pump_seconds: 150
   low_level_warn_ml: 120
   verify_tolerance: 0.6
-  auto_home: true               # park the spin arm + home the turntable on start-up (never automatically after an e-stop)
+  auto_home: false              # false (default): on boot the bar is CLOSED and the table is ASSUMED to be at stop 0 (station 1);
+                                # nothing moves until the admin presses Resume bar, and Home is only done when pressed in Admin.
+                                # true = old behaviour: park the spin arm + home the turntable on start-up (never after an e-stop)
   pour_mode: auto               # auto = by weight when the pour station has an enabled scale, else timed | timed | weight
 wifi:
   ssid: ""

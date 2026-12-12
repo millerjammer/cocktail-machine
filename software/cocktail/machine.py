@@ -112,7 +112,12 @@ class Machine:
         self.station_busy: dict[str, str] = {s: "" for s in self.STATIONS}
         self.state, self.message = "starting", ""
         self.maintenance: str | None = None
-        self.paused = bool(store.get_setting("paused", False))
+        # On boot the bar is CLOSED: it stays paused until the admin presses Resume bar / opens it (never restored
+        # from the last session). Guests can still queue, exactly as when the host pauses the bar.
+        self.paused = True
+        store.set_setting("paused", True)
+        self.position_assumed = False        # True while the table position is only assumed (boot), not really homed
+        self._boot_pending = True
         self.alerts: list[str] = []
         self.hw_lock = threading.Lock()
         self.manual = False                       # Admin manual mode: the bar loop does nothing (no cup checks, no orders)
@@ -143,6 +148,7 @@ class Machine:
 
     # ------------------------------------------------------------- lifecycle
     def start(self) -> None:
+        self._assume_home_on_boot()
         self._thread = threading.Thread(target=self._loop, name="scheduler", daemon=True)
         self._thread.start()
         log.info("Machine started (simulation=%s)", self.sim)
@@ -155,6 +161,29 @@ class Machine:
             self._thread.join(timeout=10)
         self.ctrl.close()
         self.hw.close()
+
+    def _assume_home_on_boot(self) -> None:
+        """Boot: do NOT home. Assume the table is sitting at stop 0 (station 1) and tell Marlin so (G92), so jogs, go-to
+        and Resume work without pressing Home. The Admin Home button still does a real G28 whenever Jim wants it."""
+        self._boot_pending = False
+        if self.mcfg.get("auto_home", False):
+            return                                   # legacy option: the loop homes for real instead
+        if self.inputs.estop_pressed():
+            return                                   # e-stop held: stays 'needs home' until released and Home is pressed
+        tt = self.tt
+        try:
+            self.octopus_connect()                   # pushes M92 / limits etc.
+            x0 = tt.stop_angle(0)
+            self.hw.octopus.command(f"G92 {tt.ax}{x0:.3f}")
+        except MarlinError as exc:
+            self._home_error = f"Octopus not reachable at start-up ({exc}) - press Home"
+            log.warning("boot: %s", self._home_error)
+            return
+        tt.x, tt.index, tt.on_stop, tt.homed = x0, 0, True, True
+        if self.mixer.arm == "unknown":
+            self.mixer.arm = "parked"                # assumed parked (no servo move on boot)
+        self.position_assumed = True
+        log.info("Boot: bar closed; turntable position ASSUMED at stop 0 (X=%.3f), not homed", x0)
 
     def _sleep(self, s: float) -> None:
         time.sleep(s / self.sim_speed)
@@ -727,7 +756,7 @@ class Machine:
                         "manual": self.manual,
                         "estop": self.inputs.estop_pressed(), "simulation": self.sim,
                         "menu_profile": self.profile, "theme": self.theme(), "sim_speed": self.sim_speed},
-            "carousel": {"index": self.tt.index, "homed": self.tt.homed, "moving": self.tt.moving,
+            "carousel": {"index": self.tt.index, "homed": self.tt.homed, "position_assumed": self.position_assumed, "moving": self.tt.moving,
                          "aligned": self.tt.aligned, "slots": slots, "labels": self.tt.labels,
                          "stations": dict(self.car["stations"]), "busy": dict(self.station_busy),
                          "pucks": self.tt.n, "pucks_used": sum(1 for x in self.slots if x is not None),
@@ -819,6 +848,7 @@ class Machine:
         self.stage.clear()
         self._estop_latched = False
         self._home_error = ""
+        self.position_assumed = False
 
     def _home_phase(self, name: str, t0: float) -> None:
         """Timing of one homing / Admin-move phase (debug logging, `journalctl -u cocktail -f`)."""
@@ -979,7 +1009,7 @@ class Machine:
                     self._wake.clear()
                     continue
                 if not self.tt.homed or self.mixer.arm != "parked":
-                    if self.mcfg.get("auto_home", True) and not self._estop_latched and not self._home_error:
+                    if self.mcfg.get("auto_home", False) and not self._estop_latched and not self._home_error:
                         self._set_state("homing", "Parking the spin arm and homing the turntable...")
                         with self.hw_lock:
                             try:

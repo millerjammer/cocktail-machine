@@ -102,7 +102,7 @@ def build_sim(cfg: dict, real_octopus_port: str | None = None) -> Hardware:
     speed = float(cfg["machine"].get("sim_speed", 1.0))
     world = SimWorld(int(car["slots"]), dict(car["stations"]), speed)
     # The simulated Marlin is always built: in hybrid mode it is the fallback when the real board is disconnected.
-    fake = FakeMarlin(sim_speed=speed, start_x=300.0)   # power-up: short of the magnet
+    fake = FakeMarlin(sim_speed=speed, start_x=0.0)    # power-up: the table is assumed to be at station 1 (boot no longer homes)
 
     def on_motion(ax: str, moving: bool) -> None:
         with world.lock:

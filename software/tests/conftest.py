@@ -9,6 +9,27 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 os.environ["COCKTAIL_SIM"] = "1"
 
 
+# The real machine boots with the bar CLOSED (paused). Almost every existing test assumes an open bar, so tests get the
+# bar opened right after start unless they opt out with @pytest.mark.boot_closed (tests/test_boot_closed.py).
+def pytest_configure(config):
+    config.addinivalue_line("markers", "boot_closed: leave the bar closed on boot (the real default)")
+
+
+@pytest.fixture(autouse=True)
+def _open_bar_for_tests(request, monkeypatch):
+    if request.node.get_closest_marker("boot_closed"):
+        yield
+        return
+    from cocktail.machine import Machine
+    orig = Machine.start
+
+    def start(self):
+        orig(self)
+        self.set_paused(False)
+    monkeypatch.setattr(Machine, "start", start)
+    yield
+
+
 @pytest.fixture
 def app_client(tmp_path):
     from fastapi.testclient import TestClient
