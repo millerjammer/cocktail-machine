@@ -103,7 +103,7 @@ def load_config(path: str | os.PathLike | None = None) -> dict[str, Any]:
     cfg.setdefault("wifi", {})
     car = cfg.setdefault("carousel", {})
     for k, v in {"slots": 6, "labels": ["S", "D", "A", "N", "B", "C"], "stations": {"load": 0, "pour": 3, "mix": 4},
-                 "motor_steps_per_rev": 200, "microsteps": 16, "gear_ratio": 7.5, "index_speed_deg_s": 45,
+                 "motor_steps_per_rev": 200, "microsteps": 16, "gear_ratio": 6.0, "index_speed_deg_s": 45,
                  "accel_deg_s2": 120, "home_speed_deg_s": 15, "home_offset_deg": 0.0, "approach_deg": 2.0,
                  "drip_delay_s": 2.0, "load_wait_s": 25}.items():
         car.setdefault(k, v)

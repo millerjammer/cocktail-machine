@@ -309,7 +309,7 @@ class FakeMarlin:
         self.relative = False
         self.feed = 1200.0
         self.enabled = {"X": False, "Y": False}
-        self.steps = {"X": 66.6667, "Y": 8.889}
+        self.steps = {"X": 53.333, "Y": 8.889}
         self.max_feed = {"X": 60.0, "Y": 2000.0}
         self.moves: queue.Queue[tuple[str, float, float]] = queue.Queue()
         self.moving = False

@@ -24,8 +24,8 @@ def make(tmp_path, speed=30.0, start=True):
 def test_config_is_v25_drive():
     from cocktail.carousel import default_steps_per_deg
     car = load_config()["carousel"]
-    assert car["gear_ratio"] == 7.5 and car["microsteps"] == 16 and car["slots"] == 6
-    assert default_steps_per_deg(car) == pytest.approx(200 * 16 * 7.5 / 360)      # 66.667 steps per table degree
+    assert car["gear_ratio"] == 6.0 and car["microsteps"] == 16 and car["slots"] == 6
+    assert default_steps_per_deg(car) == pytest.approx(200 * 16 * 6 / 360)        # 53.333 steps per table degree
     # A4988 + Marlin on the Octopus: step rate at cruise is tiny
     assert car["index_speed_deg_s"] * default_steps_per_deg(car) < 20000
 

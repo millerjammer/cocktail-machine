@@ -48,7 +48,7 @@ def test_rotation_requires_octopus_and_homing(tmp_path):
 def test_octopus_gets_units_from_the_app(tmp_path):
     m = homed(tmp_path)
     h = m.hw.fake_marlin.history
-    assert "M92 X66.6667" in h and any(c.startswith("M92 Y8.88") for c in h)   # 1 unit = 1 degree
+    assert "M92 X53.3333" in h and any(c.startswith("M92 Y8.88") for c in h)   # 1 unit = 1 degree
     assert "M211 S0" in h and "M84 S0" in h
     m.turntable_settings(steps_per_deg=53.5)
     assert "M92 X53.5000" in m.hw.fake_marlin.history and not m.tt.homed     # new scale -> re-home
