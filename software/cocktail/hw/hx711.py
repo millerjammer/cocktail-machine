@@ -32,7 +32,8 @@ def _open_chip() -> int:
             seen.append(f"gpiochip{chip}: {e}")
             continue
         info = lgpio.gpio_get_chip_info(h)
-        lines, name, label = info[0], info[1], info[2]
+        # lgpio returns (status, lines, name, label)
+        lines, name, label = info[1], info[2], info[3]
         if isinstance(label, bytes):
             label = label.decode(errors="ignore")
         if isinstance(name, bytes):
