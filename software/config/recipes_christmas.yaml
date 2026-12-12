@@ -252,5 +252,7 @@ drinks:
     glass: Tumbler
     ingredients: {water: 300}
     method: build
-    ice_g: 0
+    ice: optional                  # none | always | optional (guest picks Ice / No ice when ordering)
+    ice_default: false             # optional ice: pre-selected? (water: no ice unless asked)
+    ice_g: 100                     # grams of ice the guest puts in the cup with it
     finish: Plain water.

@@ -189,6 +189,22 @@ def validate_recipes(data: dict[str, Any]) -> None:
         d["ice_g"] = float(d.get("ice_g", 0) or 0)          # v25: ice is added BY HAND with the cup (guide only)
         if not (0 <= d["ice_g"] <= 400):
             raise ValueError(f"drink {d['id']}: ice_g out of range")
+        # ice option: none (no ice) | always (the recipe is built with ice) | optional (guest chooses at order time)
+        ice = str(d.get("ice") or ("always" if d["ice_g"] > 0 else "none")).lower()
+        if ice not in ("none", "always", "optional"):
+            raise ValueError(f"drink {d['id']}: ice must be none, always or optional")
+        if ice == "none":
+            d["ice_g"] = 0.0
+        elif d["ice_g"] <= 0:
+            d["ice_g"] = 120.0                       # grams of ice to put in the cup (guide shown to the guest)
+        d["ice"] = ice
+        d["ice_default"] = bool(d.get("ice_default", False))      # optional ice: pre-selected on the order screen?
+        red = d.get("ice_reduction_pct")                          # None = use the global default (Admin / config)
+        if red is not None:
+            red = float(red)
+            if not 0 <= red <= 80:
+                raise ValueError(f"drink {d['id']}: ice_reduction_pct must be 0-80")
+        d["ice_reduction_pct"] = red
         mix_s = d.pop("stir_s", None) if d.get("mix_s") is None else d.get("mix_s")
         d.pop("stir_s", None)
         d["mix_s"] = float(mix_s or (10 if method == "mix" else 0))

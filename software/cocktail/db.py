@@ -67,7 +67,9 @@ class Store:
             cols = {r[1] for r in self.conn.execute("PRAGMA table_info(orders)")}
             for col, ddl in (("station", "TEXT NOT NULL DEFAULT ''"), ("slot", "INTEGER"), ("ice_g", "REAL"),
                              ("wait_s", "REAL NOT NULL DEFAULT 0"),
-                             ("client", "TEXT NOT NULL DEFAULT ''")):
+                             ("client", "TEXT NOT NULL DEFAULT ''"),
+                             ("ice", "INTEGER NOT NULL DEFAULT 0"),            # guest's cup comes with ice
+                             ("vol_factor", "REAL NOT NULL DEFAULT 1")):       # liquid scaling applied for the ice
                 if col not in cols:  # migrate a v1 database in place
                     self.conn.execute(f"ALTER TABLE orders ADD COLUMN {col} {ddl}")
             # after a restart the turntable position is unknown: glasses already on it can't be trusted
@@ -143,11 +145,14 @@ class Store:
 
     # ----------------------------------------------------------------- orders
     def add_order(self, guest: str, drink_id: str, drink_name: str, expected_ml: float,
-                  client: str = "") -> dict[str, Any]:
+                  client: str = "", ice: bool = False, vol_factor: float = 1.0,
+                  ice_g: float | None = None) -> dict[str, Any]:
         token = secrets.token_urlsafe(16)
         cur = self._x(
-            "INSERT INTO orders(token,guest,drink_id,drink_name,expected_ml,created,client) VALUES(?,?,?,?,?,?,?)",
-            (token, guest, drink_id, drink_name, expected_ml, time.time(), client or ""),
+            "INSERT INTO orders(token,guest,drink_id,drink_name,expected_ml,created,client,ice,vol_factor,ice_g) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (token, guest, drink_id, drink_name, expected_ml, time.time(), client or "", 1 if ice else 0,
+             float(vol_factor), ice_g),
         )
         return self.get_order(cur.lastrowid)  # type: ignore[arg-type]
 

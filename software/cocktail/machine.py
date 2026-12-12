@@ -343,6 +343,8 @@ class Machine:
                            "glass": d.get("glass") or "", "finish": d.get("finish") or "", "garnish": d.get("garnish") or "",
                            "ingredients": dict(d["ingredients"]), "spin": d.get("method") == "mix",
                            "mix_s": d.get("mix_s") or 0, "ice_g": d.get("ice_g") or 0, "colors": d.get("colors"),
+                           "ice": d.get("ice", "none"), "ice_default": bool(d.get("ice_default")),
+                           "ice_reduction_pct": d.get("ice_reduction_pct"),
                            "hidden": bool(d.get("hidden")), "source": d.get("source", "built-in"),
                            "total_ml": sum(float(v) for v in d["ingredients"].values()),
                            "available": avail, "reason": reason, "queued": self._drinks_in_queue(d["id"])})
@@ -355,7 +357,17 @@ class Machine:
                  "pumps": [p["id"] for p in pumps if p["ingredient"] == k]} for k, v in self.ingredients.items()]
         base_names = {d["id"]: d["name"] for d in self.base_recipes.get("drinks") or []}
         removed = [{"id": i, "name": base_names[i]} for i in self.overlay["deleted"] if i in base_names]
-        return {"drinks": drinks, "ingredients": ings, "removed": removed, "spin_enabled": self.mixer.enabled}
+        return {"drinks": drinks, "ingredients": ings, "removed": removed, "spin_enabled": self.mixer.enabled,
+                "ice_reduction_default": self.ice_reduction_default()}
+
+    def set_ice_reduction(self, pct: float) -> dict[str, Any]:
+        """Admin: default % of liquid removed when an optional-ice drink is ordered with ice."""
+        pct = float(pct)
+        if not 0 <= pct <= 80:
+            raise ValueError("Ice volume reduction must be 0-80 %")
+        self.store.set_setting("ice_reduction_pct", pct)
+        self.publish(force=True)
+        return self.recipes_admin()
 
     def recipe_save(self, raw: dict[str, Any], drink_id: str | None = None) -> dict[str, Any]:
         """Create a drink (drink_id None) or edit one. Persisted in the DB overlay."""
@@ -465,13 +477,51 @@ class Machine:
         self.publish(force=True)
         return self.menu_info()
 
+    # ----------------------------------------------------------- ice option
+    def ice_reduction_default(self) -> float:
+        """Global 'liquid reduction when ice is included' in % (Admin setting beats config)."""
+        return float(self.store.get_setting("ice_reduction_pct", self.mcfg.get("ice_volume_reduction_pct", 30)))
+
+    def ice_reduction_for(self, d: dict[str, Any]) -> float:
+        v = d.get("ice_reduction_pct")
+        return float(v) if v is not None else self.ice_reduction_default()
+
+    def ice_plan(self, d: dict[str, Any], want: bool | None = None) -> tuple[bool, float]:
+        """(ice included?, liquid scale factor) for a drink. 'always' recipes are written with the ice in mind (no
+        reduction); 'optional' ones lose ice_reduction_pct % of every ingredient when the guest takes ice."""
+        mode = d.get("ice", "none")
+        if mode == "none":
+            return False, 1.0
+        if mode == "always":
+            return True, 1.0
+        ice = bool(d.get("ice_default")) if want is None else bool(want)
+        return ice, (round(1.0 - self.ice_reduction_for(d) / 100.0, 4) if ice else 1.0)
+
+    @staticmethod
+    def scaled_drink(d: dict[str, Any], factor: float) -> dict[str, Any]:
+        if abs(factor - 1.0) < 1e-9:
+            return d
+        out = dict(d)
+        out["ingredients"] = {i: max(0.1, round(float(ml) * factor, 1)) for i, ml in d["ingredients"].items()}
+        return out
+
+    def order_drink(self, o: dict[str, Any]) -> dict[str, Any] | None:
+        """The recipe as THIS order needs it (ingredients scaled when ice displaces liquid)."""
+        d = self.drinks.get(o["drink_id"])
+        return None if d is None else self.scaled_drink(d, float(o.get("vol_factor") or 1.0))
+
+    def load_prompt(self, o: dict[str, Any]) -> str:
+        """What the guest is told at the load step (order page + kiosk read this from the order message)."""
+        return ("Place your cup with ice at the load station" if o.get("ice")
+                else "Place your cup at the load station")
+
     def _committed_ml(self) -> dict[str, float]:
         out: dict[str, float] = {}
         for o in self.store.orders_with_status("queued", "waiting_glass", "in_progress"):
             st = self.stage.get(o["id"], {})
             if st.get("pour"):
                 continue
-            for ing, ml in self.drinks.get(o["drink_id"], {}).get("ingredients", {}).items():
+            for ing, ml in ((self.order_drink(o) or {}).get("ingredients", {})).items():
                 out[ing] = out.get(ing, 0.0) + float(ml)
         return out
 
@@ -532,6 +582,16 @@ class Machine:
             vol = item["total_ml"] + sum(t["ml"] for t in tops)
             item["abv"] = round(abv / vol, 1) if vol else 0
             item["stages"] = self.stages_for(d)
+            mode = d.get("ice", "none")
+            item["ice"], item["ice_default"] = mode, bool(d.get("ice_default"))
+            if mode == "optional":
+                red = self.ice_reduction_for(d)
+                f = round(1.0 - red / 100.0, 4)
+                sd = self.scaled_drink(d, f)
+                item["ice_reduction_pct"] = red
+                item["ice_ingredients"] = [{"id": i, "name": self.ingredients.get(i, {}).get("name", i), "ml": ml}
+                                           for i, ml in sd["ingredients"].items()]
+                item["ice_total_ml"] = round(sum(float(v) for v in sd["ingredients"].values()), 1)
             try:
                 jobs = self.plan(d, committed)
                 item["available"], item["reason"] = True, ""
@@ -542,7 +602,7 @@ class Machine:
         return out
 
     # ------------------------------------------------------------ ordering
-    def place_order(self, guest: str, drink_id: str, client: str = "") -> dict[str, Any]:
+    def place_order(self, guest: str, drink_id: str, client: str = "", ice: bool | None = None) -> dict[str, Any]:
         guest = " ".join(guest.split())[:24]
         if not guest:
             raise ValueError("Please enter your name")
@@ -555,13 +615,16 @@ class Machine:
         if limit > 0 and self.store.count_active(guest, client[:64]) >= limit:
             raise ValueError("You already have " + ("a drink" if limit == 1 else f"{limit} drinks")
                              + " in the queue - enjoy those first!")
+        use_ice, factor = self.ice_plan(drink, ice)
+        made = self.scaled_drink(drink, factor)                  # the amounts this order will actually pour
         try:
-            self.plan(drink, self._committed_ml())
+            self.plan(made, self._committed_ml())
         except Unavailable as exc:
             raise ValueError(f"Sorry, {drink['name']} is unavailable: {exc}") from exc
         order = self.store.add_order(guest, drink_id, drink["name"],
-                                     sum(float(v) for v in drink["ingredients"].values()), client=client[:64])
-        log.info("Order #%s %s for %s", order["id"], drink["name"], guest)
+                                     sum(float(v) for v in made["ingredients"].values()), client=client[:64],
+                                     ice=use_ice, vol_factor=factor, ice_g=drink.get("ice_g") if use_ice else None)
+        log.info("Order #%s %s for %s%s", order["id"], drink["name"], guest, " (with ice)" if use_ice else "")
         self._wake.set()
         self.publish(force=True)
         return order
@@ -618,13 +681,15 @@ class Machine:
                           "emoji": drink_emoji(d),
                           "status": o["status"], "station": o["station"], "progress": self._progress(o),
                           "position": pos, "slot": o["slot"],
+                          "ice": bool(o.get("ice")), "ice_g": o.get("ice_g") if o.get("ice") else None,
+                          "expected_ml": o.get("expected_ml"),
                           "stages": self.stages_for(d) if d else [],
                           "stages_done": [k for k, v in self.stage.get(o["id"], {}).items() if v is True],
                           "eta_s": round(eta / self.sim_speed) if o["status"] == "queued" else 0,
                           "eta_machine_s": round(eta) if o["status"] == "queued" else 0, "message": o["message"]})
         recent = [{"id": o["id"], "guest": o["guest"], "drink": o["drink_name"],
                    "emoji": drink_emoji(self.drinks.get(o["drink_id"])),
-                   "status": o["status"],
+                   "status": o["status"], "ice": bool(o.get("ice")),
                    "message": o["message"], "finished": o["finished"]} for o in self.store.recent_orders(8)]
         by_id = {o["id"]: o for o in active}
         slots = []
@@ -1104,13 +1169,12 @@ class Machine:
         try:
             if not d:
                 raise Unavailable("recipe removed")
-            self.plan(d)
+            self.plan(self.order_drink(order))
         except Unavailable as exc:
             self.store.update_order(oid, status="failed", message=str(exc), finished=time.time())
             return
         self.station_busy["load"] = order["guest"]
-        self.store.update_order(oid, status="waiting_glass", station="load",
-                                message="Place your glass in the holder at the front of the turntable")
+        self.store.update_order(oid, status="waiting_glass", station="load", message=self.load_prompt(order))
         self.publish(force=True)
         try:
             self.indicator.set_state("waiting_glass")
@@ -1165,7 +1229,7 @@ class Machine:
                 seen = (f" (scale S reads {g_now:.0f} g, an empty puck reads {empty_g:.0f} g)"
                         if g_now is not None else "")
                 self.store.update_order(order["id"], message="Please remove the old glass from the front holder, "
-                                                             "then place yours" + seen)
+                                                             "then " + self.load_prompt(order).lower() + seen)
                 self.publish(force=True)
         self.inputs.button_pressed()
         while not self._stop.is_set():
@@ -1200,7 +1264,7 @@ class Machine:
         o = self.store.get_order(oid)
         if not o:
             return
-        d = self.drinks[o["drink_id"]]
+        d = self.order_drink(o)
         self.station_busy[station] = o["guest"]
         self.store.update_order(oid, station=station)
         self.publish(force=True)

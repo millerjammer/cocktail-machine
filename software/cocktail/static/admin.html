@@ -194,12 +194,23 @@
         <div id="r_ings"></div>
         <div class="row-gap"><button class="sbtn" id="r_addrow">➕ Add ingredient</button></div>
         <div class="fields">
-          <label class="field">Ice to add by hand (g)<input id="r_ice" type="number" min="0" max="400" step="10" value="0"></label>
+          <label class="field">Ice<select id="r_icemode"><option value="none">No ice</option><option value="always">Ice always</option><option value="optional">Ice optional (guest chooses)</option></select></label>
+        </div>
+        <div class="fields" id="r_icegrp">
+          <label class="field">Ice in the cup (g)<input id="r_ice" type="number" min="0" max="400" step="10" value="100"></label>
+        </div>
+        <div class="fields" id="r_optgrp">
+          <label class="field">Optional ice is pre-selected as<select id="r_icedef"><option value="0">No ice</option><option value="1">Ice</option></select></label>
+          <label class="field">Less liquid with ice (%) - blank = default<input id="r_icered" type="number" min="0" max="80" step="1" placeholder="default"></label>
+        </div>
+        <div class="fields">
           <label class="field">Spin-mix seconds<input id="r_mixs" type="number" min="3" max="30" step="1" value="10"></label>
         </div>
         <label class="small"><input type="checkbox" id="r_spin" style="width:auto"> Spin-mix after pouring (needs the Spin-mix station enabled)</label>
         <div class="row-gap" style="margin-top:10px"><button class="sbtn" id="r_save">💾 Save drink</button><button class="sbtn" id="r_cancel">Cancel</button></div>
       </div>
+      <div class="row-gap" style="margin-top:10px"><label class="small muted">Default liquid reduction when ice is included (%) <input class="num" id="ice_def" type="number" min="0" max="80" step="1"></label>
+        <button class="sbtn" id="ice_defsave">Save</button><span class="small muted">Applies to "Ice optional" drinks ordered with ice; every ingredient shrinks by this much.</span></div>
       <p class="small muted" id="recremoved"></p>
       <h3 style="margin:12px 0 4px">Ingredient catalog</h3>
       <div id="ingtags" class="row-gap" style="flex-wrap:wrap"></div>

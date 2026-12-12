@@ -14,6 +14,7 @@ machine:
   seasonal_theme: auto          # auto = follow the menu's theme | on | off (snow + red/green accents on guest + kiosk)
   simulation: auto              # auto | true | false
   sim_speed: 1.0
+  ice_volume_reduction_pct: 30  # optional-ice drinks ordered WITH ice pour this % less liquid (Admin -> Recipes can override)
   max_queue: 60                 # whole queue (PC prototype: raised from 30 so a 50-guest burst fits)
   max_active_orders_per_guest: 2  # per name OR per phone (device id); 1 = "one drink at a time" party rule, 0 = off
   batch_hint_wait_s: 900        # when the wait for a new order passes 15 min: guests see "quickest drinks", host sees batch hints

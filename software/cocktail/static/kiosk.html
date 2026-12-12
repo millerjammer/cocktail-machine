@@ -67,14 +67,14 @@ function render(s){
   const st={idle:"open",running:"serving",moving:"serving",pickup:"serving",homing:"starting up",needs_home:"paused",paused:"paused",estop:"stopped",maintenance:"maintenance"};
   $("#state").textContent=st[s.machine.state]||s.machine.state;
   if(ready.length){ $("#now").textContent=`🎉 ${ready.map(q=>`${q.guest}${q.emoji?" "+q.emoji:""}`).join(", ")} — your drink is ready!`; $("#nowsub").textContent=ready.map(q=>`${qIcon(q)} ${q.drink}`).join(" · ")+" · take it from the front of the turntable"; }
-  else if(turn){ $("#now").textContent=`${turn.guest}, it's your turn`; $("#nowsub").textContent="Put your glass in the free puck at the front (S)"; }
+  else if(turn){ $("#now").textContent=`${turn.guest}, it's your turn`; $("#nowsub").textContent=turn.ice?"Place your cup with ice at the load station (the free puck at the front, S)":"Place your cup at the load station (the free puck at the front, S)"; }
   else if(on.length){ $("#now").textContent=on.map(q=>`${q.guest}: ${WHERE[q.station]||"in progress"}`).join(" · "); $("#nowsub").textContent=""; }
   else { $("#now").textContent=s.machine.state==="paused"?"Bar is paused ⏸":(xmas?"Ready for your order 🎄":"Ready for your order 🍸"); $("#nowsub").textContent=s.served?`${s.served} drink${s.served===1?"":"s"} served tonight`:""; }
   const w=s.wait; if(w) $("#kwait").textContent = (w.queue_len||w.in_flight) ? `⏱ Wait for a new order ≈ ${w.eta_s<60?"< 1 min":Math.round(w.eta_s/60)+" min"} · ${w.queue_len} in line` : "⏱ No wait - order now!";
   renderTurntable($("#tt"), s, Math.min(innerWidth*0.36, innerHeight*0.46));
   const c=s.carousel, free=c.pucks-c.pucks_used;
   $("#pucks").innerHTML=`<span>${free} of ${c.pucks} pucks free</span>`+(free===0&&up.length?`<span>next drink starts when one is picked up</span>`:"");
-  $("#q").innerHTML=up.slice(0,5).map(q=>`<li><span>${q.position}. ${esc(q.guest)}</span><span>${qIcon(q)} ${esc(q.drink)}</span></li>`).join("")||'<li><span class="muted">Nobody waiting</span><span></span></li>';
+  $("#q").innerHTML=up.slice(0,5).map(q=>`<li><span>${q.position}. ${esc(q.guest)}</span><span>${qIcon(q)} ${esc(q.drink)}${q.ice?" 🧊":""}</span></li>`).join("")||'<li><span class="muted">Nobody waiting</span><span></span></li>';
 }
 let es=null; function connect(){ es=new EventSource("/api/events"); es.onmessage=e=>render(JSON.parse(e.data)); es.onerror=()=>{es.close();setTimeout(connect,3000);}; }
 connect(); document.addEventListener("visibilitychange",()=>{ if(!document.hidden && es.readyState===2) connect(); });

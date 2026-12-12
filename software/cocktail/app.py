@@ -37,6 +37,7 @@ STATIC = pathlib.Path(__file__).parent / "static"
 class OrderIn(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     drink_id: str
+    ice: bool | None = None                          # optional-ice drinks: True = cup comes with ice (None = recipe default)
     client: str = Field(default="", max_length=64)   # random per-device id from the guest page (per-guest limit)
 
 
@@ -158,6 +159,13 @@ class RecipeIn(BaseModel):
     spin: bool = False                                              # spin-mix at B after the pour
     mix_s: float | None = Field(default=None, ge=0, le=60)
     ice_g: float = Field(default=0, ge=0, le=400)                   # ice added by hand with the cup (guide)
+    ice: str | None = Field(default=None, pattern="^(none|always|optional)$")   # None = "always" if ice_g > 0, else none
+    ice_default: bool = False                                       # optional ice: pre-selected "Ice"?
+    ice_reduction_pct: float | None = Field(default=None, ge=0, le=80)     # blank = global default
+
+
+class IceDefaultIn(BaseModel):
+    reduction_pct: float = Field(ge=0, le=80)
 
 
 class HiddenIn(BaseModel):
@@ -412,12 +420,13 @@ def create_app(config_path: str | None = None, db_path: str | None = None,
         @app.post("/api/orders")
         def create_order(body: OrderIn):
             try:
-                o = M().place_order(body.name, body.drink_id, body.client)
+                o = M().place_order(body.name, body.drink_id, body.client, body.ice)
             except ValueError as exc:
                 raise bad(exc)
             q = next((x for x in M().snapshot()["queue"] if x["id"] == o["id"]), None)
             return {"id": o["id"], "token": o["token"], "guest": o["guest"], "drink": o["drink_name"],
-                    "status": o["status"], "position": q["position"] if q else None, "eta_s": q["eta_s"] if q else None}
+                    "status": o["status"], "position": q["position"] if q else None, "eta_s": q["eta_s"] if q else None,
+                    "ice": bool(o["ice"]), "expected_ml": o["expected_ml"]}
 
         @app.post("/api/orders/{order_id}/go")
         def order_go(order_id: int, body: TokenIn):
@@ -740,6 +749,10 @@ def _admin_routes(app: FastAPI, M, require_admin, bad, cfg: dict[str, Any], rt: 
     @app.post("/api/admin/recipes/{drink_id}/hidden", dependencies=admin)
     def recipe_hide(drink_id: str, body: HiddenIn):
         return maint(M().recipe_hide, drink_id, body.hidden)
+
+    @app.post("/api/admin/recipes-ice", dependencies=admin)
+    def recipe_ice_default(body: IceDefaultIn):
+        return maint(M().set_ice_reduction, body.reduction_pct)
 
     @app.post("/api/admin/recipes-restore", dependencies=admin)
     def recipe_restore(body: RestoreIn):

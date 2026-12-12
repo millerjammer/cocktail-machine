@@ -2,6 +2,10 @@
 # v25 fields: method: build | mix   (mix = spin-mix at station B: the cup is spun back and forth)
 #             mix_s: seconds of spin-mix (method: mix only, 3-30 s; "stir"/"stir_s" are still accepted)
 #             ice_g: ice the guest adds BY HAND with the cup (shown as a guide; the machine has no ice station)
+#             ice: none | always | optional   (default: always when ice_g > 0, else none). optional = the guest picks Ice / No ice
+#                  at order time; with ice, every ingredient is scaled down by ice_reduction_pct (default
+#                  machine.ice_volume_reduction_pct = 30 %). ice_default: true pre-selects "Ice". The load prompt then says
+#                  "Place your cup with ice at the load station".
 #             density: optional per ingredient (g/ml, default 1.0) - used when pouring to weight
 # A drink is shown on the menu only if every ingredient is mapped to an enabled
 # pump with enough liquid left. "garnish"/"finish" are shown to the guest.
@@ -166,5 +170,7 @@ drinks:
     glass: Tumbler
     ingredients: {water: 300}
     method: build
-    ice_g: 0
+    ice: optional                  # none | always | optional (guest picks Ice / No ice when ordering)
+    ice_default: false             # optional ice: pre-selected? (water: no ice unless asked)
+    ice_g: 100                     # grams of ice the guest puts in the cup with it
     finish: Plain water.

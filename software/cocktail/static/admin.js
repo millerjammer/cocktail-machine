@@ -87,7 +87,7 @@ function render(){
   }
   renderRecipes(d.recipes);
   $("#served").textContent=`· ${d.stats.served} served · ${c.pucks_used}/6 pucks in use`;
-  $("#queue").innerHTML=d.queue.map(q=>`<tr><td>${q.id}</td><td>${esc(q.guest)}</td><td>${q.emoji?q.emoji+" ":""}${esc(q.drink)}</td><td>${q.status}${q.station?" · "+q.station:""}${q.status==="in_progress"?" "+Math.round(q.progress*100)+"%":""}${q.slot!=null?` <span class="muted">(puck ${q.slot+1})</span>`:""}</td>
+  $("#queue").innerHTML=d.queue.map(q=>`<tr><td>${q.id}</td><td>${esc(q.guest)}</td><td>${q.emoji?q.emoji+" ":""}${esc(q.drink)}${q.ice?" 🧊 ice":""}${q.expected_ml?` <span class="muted small">${Math.round(q.expected_ml)} ml</span>`:""}</td><td>${q.status}${q.station?" · "+q.station:""}${q.status==="in_progress"?" "+Math.round(q.progress*100)+"%":""}${q.slot!=null?` <span class="muted">(puck ${q.slot+1})</span>`:""}</td>
     <td style="text-align:right">${q.status==="waiting_glass"?`<button class="sbtn" data-go="${q.id}">Go</button> `:""}${q.status!=="ready"?`<button class="sbtn" data-cancel="${q.id}">${q.status==="in_progress"?"Abort":"Cancel"}</button>`:""}</td></tr>`).join("")||`<tr><td colspan=5 class="muted">Queue empty</td></tr>`;
   $("#recent").innerHTML=d.recent.map(r=>`<tr><td>${r.id}</td><td>${esc(r.guest)}</td><td>${r.emoji?r.emoji+" ":""}${esc(r.drink)}</td><td>${r.status}</td><td class="muted small">${esc(r.message)}</td></tr>`).join("");
   bind();
@@ -213,10 +213,11 @@ $("#applyload").onclick=()=>confirm("Bottles physically swapped to this menu's l
 let recEditing=null;   // null = closed, "" = new drink, id = editing
 function renderRecipes(r){
   if(!r) return;
+  if(document.activeElement!==$("#ice_def")) $("#ice_def").value=r.ice_reduction_default;
   $("#recsum").textContent=`· ${r.drinks.length} drinks, ${r.drinks.filter(x=>x.hidden).length} hidden`;
   $("#recipes").innerHTML=r.drinks.map(x=>`<tr class="${x.hidden?"muted":""}"><td><b>${esc(x.emoji)} ${esc(x.name)}</b><div class="small muted">${x.source==="custom"?"your drink":x.source==="edited"?"built-in, edited":"built-in"}${x.available?"":" · ⚠️ "+esc(x.reason)}</div></td>
     <td class="small">${Object.entries(x.ingredients).map(([k,v])=>esc((r.ingredients.find(i=>i.id===k)||{name:k}).name)+" "+v+" ml").join(", ")}</td>
-    <td class="small">${x.spin?"spin "+x.mix_s+" s":"no spin"} · ice ${x.ice_g} g</td>
+    <td class="small">${x.spin?"spin "+x.mix_s+" s":"no spin"} · ${x.ice==="always"?"ice always "+x.ice_g+" g":x.ice==="optional"?"ice optional ("+(x.ice_default?"default ice":"default no ice")+", -"+(x.ice_reduction_pct??r.ice_reduction_default)+"% liquid)":"no ice"}</td>
     <td>${x.hidden?"hidden":"shown"}</td>
     <td class="row-gap"><button class="sbtn" data-redit="${x.id}">Edit</button><button class="sbtn" data-rhide="${x.id}" data-to="${x.hidden?0:1}">${x.hidden?"Show":"Hide"}</button><button class="sbtn" data-rdel="${x.id}">Delete</button></td></tr>`).join("");
   $("#recremoved").innerHTML=r.removed.length?"Removed built-in drinks: "+r.removed.map(x=>`${esc(x.name)} <button class="sbtn" data-rrestore="${x.id}">Restore</button>`).join(" ")+` <button class="sbtn" data-rrestore="">Restore all built-ins</button>`:"";
@@ -241,10 +242,13 @@ function openRecForm(id){
   $("#recformtitle").textContent=d?"Edit "+d.name:"New drink";
   $("#r_name").value=d?d.name:""; $("#r_emoji").value=d?d.emoji:""; $("#r_desc").value=d?d.description:"";
   $("#r_glass").value=d?d.glass:""; $("#r_finish").value=d?(d.finish||d.garnish):"";
-  $("#r_ice").value=d?d.ice_g:0; $("#r_mixs").value=d&&d.spin?d.mix_s:10; $("#r_spin").checked=!!(d&&d.spin);
+  $("#r_ice").value=d?d.ice_g:100; $("#r_icemode").value=d?d.ice:"always"; $("#r_icedef").value=d&&d.ice_default?"1":"0"; $("#r_icered").value=d&&d.ice_reduction_pct!=null?d.ice_reduction_pct:""; syncIceFields(); $("#r_mixs").value=d&&d.spin?d.mix_s:10; $("#r_spin").checked=!!(d&&d.spin);
   $("#r_ings").innerHTML=""; const ents=d?Object.entries(d.ingredients):[]; (ents.length?ents:[["",""]]).forEach(([k,v])=>recRow(k,v));
   $("#recform").hidden=false; $("#recform").scrollIntoView({behavior:"smooth",block:"nearest"});
 }
+function syncIceFields(){ const m=$("#r_icemode").value; $("#r_icegrp").style.display=m==="none"?"none":""; $("#r_optgrp").style.display=m!=="optional"?"none":""; }
+$("#r_icemode").onchange=syncIceFields;
+$("#ice_defsave").onclick=()=>act("/api/admin/recipes-ice",{reduction_pct:+$("#ice_def").value},"Default ice reduction saved");
 $("#recnew").onclick=()=>openRecForm("");
 $("#r_addrow").onclick=()=>recRow();
 $("#r_cancel").onclick=()=>{recEditing=null;$("#recform").hidden=true;};
@@ -254,7 +258,8 @@ $("#r_save").onclick=()=>{
   const note=$("#r_finish").value, onGarnish=!!(d&&d.garnish&&!d.finish);
   const body={name:$("#r_name").value,emoji:$("#r_emoji").value,description:$("#r_desc").value,glass:$("#r_glass").value,
     finish:onGarnish?"":note,garnish:onGarnish?note:(d?d.garnish:""),ingredients:ings,spin:$("#r_spin").checked,
-    mix_s:+$("#r_mixs").value||null,ice_g:+$("#r_ice").value||0};
+    mix_s:+$("#r_mixs").value||null,ice_g:+$("#r_ice").value||0,ice:$("#r_icemode").value,ice_default:$("#r_icedef").value==="1",
+    ice_reduction_pct:$("#r_icered").value===""?null:+$("#r_icered").value};
   recCall(recEditing?"PUT":"POST",recEditing?"/api/admin/recipes/"+recEditing:"/api/admin/recipes",body,"Drink saved").then(r=>{ if(r){recEditing=null;$("#recform").hidden=true;} });
 };
 $("#i_add").onclick=()=>recCall("POST","/api/admin/ingredients",{name:$("#i_name").value,abv:+$("#i_abv").value||0},"Ingredient added").then(r=>{ if(r){$("#i_name").value="";$("#i_abv").value=0;} });

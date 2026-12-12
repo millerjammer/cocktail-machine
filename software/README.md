@@ -188,7 +188,7 @@ waiting → re-queued, then Admin → Home.
 Admin calls need the `X-Admin-Pin` header.
 
 ## Adding drinks / ingredients
-**Admin → Recipes** adds, edits, hides and deletes drinks (and adds catalog ingredients). Those edits live in the database (`data/cocktail.db`, settings key `recipe_overlay`) and are layered over the YAML, so `git pull` never overwrites them and a deleted built-in stays deleted until you press Restore. Water is in the catalog (`optional_bottle`): put it on a pump in Admin → Pumps to enable the Water drink.
+**Admin → Recipes** adds, edits, hides and deletes drinks (and adds catalog ingredients). Those edits live in the database (`data/cocktail.db`, settings key `recipe_overlay`) and are layered over the YAML, so `git pull` never overwrites them and a deleted built-in stays deleted until you press Restore. Each recipe has an **Ice** setting: *No ice*, *Ice always* (cup comes with ice, recipe volumes already allow for it) or *Ice optional* (the guest picks Ice / No ice when ordering; with ice every ingredient is reduced by `ice_reduction_pct`, default `machine.ice_volume_reduction_pct` = 30 %, editable in Admin → Recipes). The choice is stored on the order (`ice`, `vol_factor`) and the load prompt becomes "Place your cup with ice at the load station" (otherwise "Place your cup at the load station"). Water is in the catalog (`optional_bottle`): put it on a pump in Admin → Pumps to enable the Water drink.
 
 `recipes.yaml` is the *classic* menu; `recipes_<name>.yaml` adds profiles (switch in Admin → Menu). Volumes in ml;
 `method: build` or `mix` with `mix_s` (3-30 s; v22's `stir`/`stir_s` still load as mix). `ice_g` is shown to the guest as

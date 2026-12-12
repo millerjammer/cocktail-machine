@@ -47,26 +47,46 @@ function renderMenu(){
     <button class="card ${d.available?"":"na"}" data-id="${d.id}">
       <div class="orb" style="--g:${grad(d)}"><div class="glass">${icon(d)}</div></div>
       <h3>${esc(d.name)}</h3><p>${esc(d.description)}</p>
-      <div class="meta">${d.available?`<span class="tag">${d.abv?d.abv+"% ABV":"0%"}</span><span class="tag">${d.method==="mix"?"🌀 spin-mixed":"built"}</span>${d.ice_g?`<span class="tag">🧊 ice in first</span>`:""}`:`<span class="tag">${esc(d.reason)}</span>`}
+      <div class="meta">${d.available?`<span class="tag">${d.abv?d.abv+"% ABV":"0%"}</span><span class="tag">${d.method==="mix"?"🌀 spin-mixed":"built"}</span>${d.ice==="always"?`<span class="tag">🧊 ice in first</span>`:d.ice==="optional"?`<span class="tag">🧊 ice optional</span>`:""}`:`<span class="tag">${esc(d.reason)}</span>`}
       ${(d.top||[]).length?'<span class="tag fizz">🫧 topped</span>':""}${snap&&snap.wait&&snap.wait.busy&&snap.wait.quick.some(q=>q.id===d.id)?'<span class="tag quick">⚡ quick</span>':""}${(d.tags||[]).includes("mocktail")?'<span class="tag zero">zero-proof</span>':""}</div>
     </button>`).join("") || `<div class="empty">Menu loading…</div>`;
   document.querySelectorAll("#menu .card").forEach(el=>el.onclick=()=>openDrink(el.dataset.id));
 }
 
+let iceChoice = null;      // optional-ice drinks: true = cup comes with ice
 function openDrink(id){
   const d = menu.find(x=>x.id===id); if(!d) return;
+  iceChoice = d.ice==="optional" ? !!d.ice_default : null;
   const max = Math.max(...d.ingredients.map(i=>i.ml));
   $("#sheet").innerHTML = `<div class="grab"></div>
     <div class="orb" style="--g:${grad(d)}"><div class="glass">${icon(d)}</div></div>
     <h2 style="margin-top:6px">${esc(d.name)}</h2><p class="muted">${esc(d.description)}</p>
-    <ul class="ings">${d.ingredients.map(i=>`<li><span class="bar" style="--c:${grad(d)};width:${Math.max(8,70*i.ml/max)}px;background:var(--c)"></span>${esc(i.name)}<span class="ml">${i.ml} ml</span></li>`).join("")}</ul>
+    <div id="icebox"></div>
+    <ul class="ings" id="ingbox"></ul>
+    <p class="small muted" id="totalml"></p>
     ${(d.top||[]).length?`<p class="note fizz">🫧 Topped by hand at pickup: <b>${esc(topTxt(d))}</b> (bubbles never go through the pumps)</p>`:""}
     ${d.garnish?`<p class="note">🌿 Garnish at pickup: ${esc(d.garnish)}</p>`:""}
     <p class="small muted">🥂 ${esc(d.glass||"")}${d.base?" · "+esc(d.base)+" base":""}${d.finish?" · "+esc(d.finish):""}${d.pour_seconds?` · pours in ~${d.pour_seconds}s`:""}</p>
-    <p class="small muted">${(d.stages||[]).map(k=>(STAGE[k]||["",k]).join(" ")).join(" → ")} → ✅ pickup${d.method==="mix"?` · spin-mixed ${d.mix_s||10}s`:""}${d.ice_g?` · put ~${d.ice_g} g ice in the glass before it goes on the puck`:""}</p>
+    <p class="small muted">${(d.stages||[]).map(k=>(STAGE[k]||["",k]).join(" ")).join(" → ")} → ✅ pickup${d.method==="mix"?` · spin-mixed ${d.mix_s||10}s`:""}${d.ice==="always"?` · 🧊 put ~${d.ice_g} g ice in the cup first - we'll ask you to place your cup with ice at the load station`:""}</p>
     <button class="btn block" id="orderbtn" ${d.available?"":"disabled"}>${d.available?`Queue my ${esc(d.name)}`:esc(d.reason)}</button>`;
   $("#orderbtn").onclick = ()=>order(d);
+  paintIce(d, grad(d), max);
   openSheet("sheet");
+}
+// optional ice: Ice / No ice toggle; with ice every amount shrinks (the ice takes up room) and the new ml are shown
+function paintIce(d, g, max){
+  const withIce = d.ice==="optional" && iceChoice;
+  const ings = withIce ? d.ice_ingredients : d.ingredients;
+  $("#ingbox").innerHTML = ings.map(i=>`<li><span class="bar" style="--c:${g};width:${Math.max(8,70*i.ml/max)}px;background:var(--c)"></span>${esc(i.name)}<span class="ml">${i.ml} ml</span></li>`).join("");
+  $("#totalml").innerHTML = `Total <b>${withIce?d.ice_total_ml:d.total_ml} ml</b>${withIce?` · ${d.ice_reduction_pct}% less liquid to make room for ice`:""}`;
+  if(d.ice==="optional"){
+    const on = "background:var(--gold,#e9c46a);color:#111";
+    $("#icebox").innerHTML = `<div class="row-gap" style="margin:8px 0"><button class="sbtn" id="iceyes" style="${iceChoice?on:""}">🧊 Ice</button><button class="sbtn" id="iceno" style="${iceChoice?"":on}">No ice</button></div>
+      <p class="small muted">${iceChoice?`With ice: bring your cup with about ${d.ice_g} g of ice in it and put it at the load station.`:"No ice: an empty cup at the load station."}</p>`;
+    $("#iceyes").onclick=()=>{iceChoice=true;paintIce(d,g,max);}; $("#iceno").onclick=()=>{iceChoice=false;paintIce(d,g,max);};
+  } else if(d.ice==="always"){
+    $("#icebox").innerHTML = `<p class="note">🧊 Served with ice - bring your cup with ice in it (about ${d.ice_g} g).</p>`;
+  } else $("#icebox").innerHTML = "";
 }
 function openSheet(id){ $("#"+id).classList.add("open"); $(id==="sheet"?"#sheetbg":"#namebg").classList.add("open"); }
 function closeSheets(){ document.querySelectorAll(".sheet,.sheet-bg").forEach(e=>e.classList.remove("open")); }
@@ -76,9 +96,9 @@ async function order(d){
   if(!me){ pendingDrink=d; closeSheets(); askName(); return; }
   const b=$("#orderbtn"); if(b){b.disabled=true;b.textContent="Sending…";}
   try{
-    const o = await api("/api/orders",{method:"POST",body:JSON.stringify({name:me,drink_id:d.id,client:CLIENT})});
+    const o = await api("/api/orders",{method:"POST",body:JSON.stringify({name:me,drink_id:d.id,client:CLIENT,ice:d.ice==="optional"?iceChoice:null})});
     orders.push({id:o.id,token:o.token,drink:o.drink}); saveOrders();
-    closeSheets(); toast(`🎉 ${o.drink} is in the queue${o.position?` · #${o.position}, ${fmtEta(o.eta_s)}`:""}!`); navigator.vibrate?.(30);
+    closeSheets(); toast(`🎉 ${o.drink}${o.ice?" (with ice)":""} is in the queue${o.position?` · #${o.position}, ${fmtEta(o.eta_s)}`:""}!${o.ice?" Get your cup with ice ready.":""}`); navigator.vibrate?.(30);
     renderTracker();
   }catch(e){ toast(e.message,true); if(b){b.disabled=false;b.textContent=`Queue my ${d.name}`;} }
 }
@@ -93,12 +113,12 @@ function myOrderView(o){
   const q = snap?.queue.find(x=>x.id===o.id);
   const r = snap?.recent.find(x=>x.id===o.id);
   if(q){
-    if(q.status==="waiting_glass") return `<div class="track turn"><div class="row"><div class="big">🫵</div><div style="flex:1"><b>It's your turn, ${esc(me)}!</b><div class="small muted">${esc(q.message||"Place an empty glass in the holder at the front of the turntable.")}</div></div></div>
+    if(q.status==="waiting_glass") return `<div class="track turn"><div class="row"><div class="big">🫵</div><div style="flex:1"><b>It's your turn, ${esc(me)}!</b><div class="small muted">${esc(q.message||(q.ice?"Place your cup with ice at the load station":"Place your cup at the load station"))}</div></div></div>
       <div style="height:10px"></div><button class="btn block ok" data-go="${o.id}">My glass is in place — Go!</button></div>`;
     if(q.status==="in_progress") return `<div class="track turn"><div class="row"><div class="big">${(STAGE[q.station]||["🔄"])[0]}</div><div style="flex:1"><b>${qIcon(q)} ${esc(q.drink)}: ${esc(WHERE[q.station]||"In progress")}</b><div class="small muted">${esc(q.message||"Hands off the turntable while it works.")}</div></div><b>${Math.round(q.progress*100)}%</b></div>${stageChips(q)}<div class="progress"><i style="width:${q.progress*100}%"></i></div></div>`;
     if(q.status==="ready"){ const d=menu.find(x=>x.id===q.drink_id)||{}; const fin=[(d.top||[]).length?`🫧 top with ${topTxt(d)}`:"", d.garnish?`🌿 ${d.garnish}`:""].filter(Boolean);
       return `<div class="track done pulse"><div class="row"><div class="big">${qIcon(q)}</div><div style="flex:1"><b>Your ${esc(q.drink)} is ready!</b><div class="small muted">${esc(q.message||"Take it from the front of the turntable.")}</div></div></div>${stageChips(q)}${fin.length?`<div class="finish">${fin.map(f=>`<div>${esc(f)}</div>`).join("")}<div class="small muted">at the garnish station next to the machine</div></div>`:""}</div>`; }
-    return `<div class="track"><div class="row"><div class="big">#${q.position}</div><div style="flex:1"><b>${qIcon(q)} ${esc(q.drink)}</b><div class="small muted">In line · ${fmtEta(q.eta_s)}</div></div><button class="sbtn" data-cancel="${o.id}">Cancel</button></div></div>`;
+    return `<div class="track"><div class="row"><div class="big">#${q.position}</div><div style="flex:1"><b>${qIcon(q)} ${esc(q.drink)}${q.ice?" 🧊":""}</b><div class="small muted">In line · ${fmtEta(q.eta_s)}${q.expected_ml?" · "+Math.round(q.expected_ml)+" ml":""}${q.ice?" · bring your cup with ice":""}</div></div><button class="sbtn" data-cancel="${o.id}">Cancel</button></div></div>`;
   }
   if(r && Date.now()/1000 - (r.finished||0) < 180){
     if(r.status==="done") return `<div class="track done"><div class="row"><div class="big">${r.emoji||"✅"}</div><div style="flex:1"><b>${esc(r.drink)} is ready!</b><div class="small muted">${esc(r.message||"Enjoy!")}</div></div><button class="sbtn" data-dismiss="${o.id}">OK</button></div></div>`;
@@ -125,7 +145,7 @@ function renderQueue(){
   const mine = new Set(orders.map(o=>o.id));
   $("#qcount").textContent = snap.queue.length?`(${snap.queue.length})`:"";
   $("#queue").innerHTML = snap.queue.map(q=>`<div class="qitem ${q.position===0&&q.status!=="queued"?"now":""} ${mine.has(q.id)?"mine":""}">
-      <div class="n">${q.status==="queued"?q.position:q.status==="ready"?"✓":"▶"}</div><div><b>${esc(q.guest)}</b><div class="small muted">${qIcon(q)} ${esc(q.drink)}</div></div>
+      <div class="n">${q.status==="queued"?q.position:q.status==="ready"?"✓":"▶"}</div><div><b>${esc(q.guest)}</b><div class="small muted">${qIcon(q)} ${esc(q.drink)}${q.ice?" 🧊 ice":""}</div></div>
       <div class="s">${q.status==="in_progress"?esc((STAGE[q.station]||["",WHERE[q.station]||"working"])[1])+" · "+Math.round(q.progress*100)+"%":q.status==="ready"?"ready for pickup":q.status==="waiting_glass"?"waiting for glass":fmtEta(q.eta_s)}</div></div>`).join("")
     || `<div class="empty">No one in line — order now and it pours right away! 🍸</div>`;
 }

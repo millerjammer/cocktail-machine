@@ -127,6 +127,10 @@ def build_drink(raw: dict[str, Any], ingredients: dict[str, Any], drink_id: str,
     if d["method"] == "mix" and d["mix_s"] == 0:
         d["mix_s"] = 10.0
     d["ice_g"] = float(raw.get("ice_g") or 0)
+    d["ice"] = str(raw.get("ice") or ("always" if d["ice_g"] > 0 else "none")).lower()
+    d["ice_default"] = bool(raw.get("ice_default"))
+    red = raw.get("ice_reduction_pct")
+    d["ice_reduction_pct"] = None if red in (None, "") else float(red)
     cols = raw.get("colors")
     if isinstance(cols, list) and len(cols) == 2 and all(isinstance(c, str) and HEX_RE.match(c) for c in cols):
         d["colors"] = list(cols)
