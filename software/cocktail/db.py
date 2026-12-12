@@ -104,6 +104,9 @@ class Store:
         self._x("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (key, json.dumps(value)))
 
+    def del_setting(self, key: str) -> None:
+        self._x("DELETE FROM settings WHERE key=?", (key,))
+
     # ------------------------------------------------------------------ pumps
     def seed_pumps(self, pumps: list[dict[str, Any]], force: bool = False) -> None:
         with self.lock:

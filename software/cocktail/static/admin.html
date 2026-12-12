@@ -32,6 +32,10 @@
 
     <div class="panel" id="p-machine">
       <h2>Machine</h2>
+      <div class="manualbar" id="manualbar">
+        <button class="btn manualbtn" id="manual">✋ Manual mode: OFF</button>
+        <span class="small" id="manualtxt">Jog, Home, Go to and Test lap switch Manual on by themselves: the bar stops completely (no cup checks, no orders) until you press Exit manual.</span>
+      </div>
       <div class="row-gap">
         <button class="btn ghost" id="pause">Pause bar</button>
         <button class="btn ok" id="resume">Resume bar</button>
@@ -48,6 +52,7 @@
 
     <div class="panel" id="p-tt">
       <h2>Turntable <span class="muted small">X axis · 1 unit = 1° of table</span></h2>
+      <div class="manualbar" id="manualbar2"><button class="btn manualbtn" id="manual2">✋ Manual mode: OFF</button><span class="small" id="manualtxt2"></span></div>
       <div class="cols">
         <div><div class="tt" id="tt"></div><div class="pucks" id="pucks"></div></div>
         <div>

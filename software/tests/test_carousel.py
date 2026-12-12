@@ -292,7 +292,9 @@ def test_estop_cuts_all_motion_and_needs_home(tmp_path):
     m.inputs.estop = False
     wait_for(lambda: m.state == "needs_home", timeout=5)
     m.admin_home()
-    wait_for(lambda: m.state == "idle" and m.tt.homed and m.mixer.arm == "parked", timeout=15)
+    wait_for(lambda: m.state == "manual" and m.tt.homed and m.mixer.arm == "parked", timeout=15)
+    m.exit_manual()
+    wait_for(lambda: m.state == "idle" and not m.manual, timeout=15)
     oid2 = m.place_order("Ann", "kamikaze")["id"]
     wait_for(lambda: m.store.get_order(oid2)["status"] == "done", timeout=40)
     m.stop()
@@ -310,7 +312,7 @@ def test_admin_soft_estop_and_hard_kill_reconnect(tmp_path):
     m.octopus_reconnect()                                # (sim: reconnect == pressing the Octopus reset button)
     assert m.hw.octopus.connected and not m.hw.octopus.killed
     m.admin_home()
-    wait_for(lambda: m.state == "idle" and m.tt.homed, timeout=15)
+    wait_for(lambda: m.state == "manual" and m.tt.homed, timeout=15)
     r = m.octopus_send("M114")
     assert any("X:" in x for x in r["reply"])
     m.stop()

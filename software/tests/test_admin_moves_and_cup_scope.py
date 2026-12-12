@@ -8,7 +8,7 @@ ADMIN = {"X-Admin-Pin": "1234"}
 
 
 def idle(c):
-    wait_for(lambda: not c.app.state.machine.maintenance and c.get("/healthz").json()["state"] in ("idle", "needs_home"))
+    wait_for(lambda: not c.app.state.machine.maintenance and c.get("/healthz").json()["state"] in ("idle", "needs_home", "manual"))
 
 
 def test_admin_moves_never_read_the_scales(app_client, monkeypatch):

@@ -116,11 +116,13 @@ hardware:
     cup_timeout_s: 4.0       # then keep polling up to this long; "no cup" is decided only when it runs out
     cup_consecutive: 3       # a cup is present once this many readings in a row are >= threshold and stable
     cup_stable_g: 3.0        # those readings must be within this many grams of each other
-  scales:                       # one HX711 per station is possible; Jim weighs at TWO stations for now
-    - {pos: 0, label: S, enabled: true,  dout_gpio: 5,  sck_gpio: 6}    # load / pickup: glass check + pickup detect
+  scales:                       # one HX711 per station is possible; Jim weighs at TWO stations for now.
+                                # pos = where the load cell PHYSICALLY sits; dout/sck = which Pi pins its HX711 is wired to (Admin -> Load cells shows both)
+                                # Dec 2026: the S and N HX711s are wired crosswise to the labels, so the GPIO pins are swapped here (not the stations)
+    - {pos: 0, label: S, enabled: true,  dout_gpio: 20, sck_gpio: 21}   # load / pickup: glass check + pickup detect (this HX711 is WIRED as 'N' but sits under S)
     - {pos: 1, label: D, enabled: false, dout_gpio: 12, sck_gpio: 13}
     - {pos: 2, label: A, enabled: false, dout_gpio: 16, sck_gpio: 19}
-    - {pos: 3, label: N, enabled: true,  dout_gpio: 20, sck_gpio: 21}   # pour: pour-to-weight
+    - {pos: 3, label: N, enabled: true,  dout_gpio: 5,  sck_gpio: 6}    # pour: pour-to-weight (this HX711 is WIRED as 'S' but sits under N)
     - {pos: 4, label: B, enabled: false, dout_gpio: 22, sck_gpio: 23}
     - {pos: 5, label: C, enabled: false, dout_gpio: 24, sck_gpio: 25}
 

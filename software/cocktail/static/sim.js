@@ -73,7 +73,7 @@ function render(s){
   document.querySelectorAll("#speed button").forEach(b=>b.classList.toggle("on",+b.dataset.s===s.speed));
   $("#auto").checked=s.auto_guests;
   $("#hint").textContent=s.auto_guests?"Auto guests ON: simulated guests put glasses down and pick drinks up by themselves. Turn it off to do it with the buttons.":"Auto guests OFF: press “Place glass” when the free puck at S is waiting, and “Take glass” when a drink is ready. Only 6 pucks: once all are full, new orders wait for a pickup.";
-  const cls={idle:"",paused:"off",estop:"off",needs_home:"off"}[s.state]??"busy";
+  const cls={idle:"",paused:"off",estop:"off",needs_home:"off",manual:"off"}[s.state]??"busy";
   $("#state").innerHTML=`<span class="dot ${cls}"></span>${esc(s.state)}`;
   $("#msg").textContent=s.message||"";
   $("#estop").classList.toggle("on",s.estop); $("#estop").querySelector("small").textContent=s.estop?"LATCHED · press to release, then Home":"press to latch";

@@ -153,7 +153,7 @@ def test_set_current_position_as_station_1(app_client):
     wait_for(lambda: c.get("/healthz").json()["state"] == "idle")
     assert m.tt.homed
     assert c.post("/api/admin/turntable/jog", headers=ADMIN, json={"degrees": 5}).status_code == 200
-    wait_for(lambda: c.get("/healthz").json()["state"] in ("idle", "needs_home"))
+    wait_for(lambda: c.get("/healthz").json()["state"] in ("idle", "needs_home", "manual"))
     x = m.tt.x
     r = c.post("/api/admin/turntable/set-home-here", headers=ADMIN)
     assert r.status_code == 200, r.text
@@ -169,7 +169,7 @@ def test_home_offset_is_applied_after_homing(app_client):
     wait_for(lambda: c.get("/healthz").json()["state"] == "idle")
     m.tt.home_offset = 7.0
     assert c.post("/api/admin/home", headers=ADMIN).status_code == 200
-    wait_for(lambda: m.tt.homed and c.get("/healthz").json()["state"] == "idle", timeout=20)
+    wait_for(lambda: m.tt.homed and c.get("/healthz").json()["state"] == "manual", timeout=20)
     assert abs(m.tt.x - 7.0) < 0.01                 # after G28 the table moves on to X = home offset
     assert m.tt.index == 0
 

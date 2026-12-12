@@ -487,8 +487,8 @@ def _admin_routes(app: FastAPI, M, require_admin, bad, cfg: dict[str, Any], rt: 
         snap["ingredients"] = m.ingredients
         snap["menu"] = m.menu_info()
         snap["recipes"] = m.recipes_admin()
-        snap["scale"] = m.scale_read()
-        snap["scales"] = m.scales_info()
+        snap["scale"] = m.scale_read(live=False)          # the status poll never touches the load cells
+        snap["scales"] = m.scales_info(live=False)        # (the Scales panel polls /api/admin/scales)
         snap["turntable"] = m.tt.settings() | {"x": round(m.tt.x, 3), "on_stop": m.tt.on_stop}
         snap["spin"] = m.mixer.settings()
         snap["servos"] = m.hw.servos.status()
@@ -581,8 +581,15 @@ def _admin_routes(app: FastAPI, M, require_admin, bad, cfg: dict[str, Any], rt: 
 
     @app.post("/api/admin/resume", dependencies=admin)
     def resume():
-        M().set_paused(False)
+        m = M()
+        if m.manual:
+            maint(m.exit_manual)                  # re-homes first if the table isn't on a known stop
+        m.set_paused(False)
         return {"ok": True}
+
+    @app.post("/api/admin/manual", dependencies=admin)
+    def manual(body: EstopIn):
+        return maint(M().set_manual, body.on)
 
     @app.post("/api/admin/orders/{order_id}/cancel", dependencies=admin)
     def admin_cancel(order_id: int):

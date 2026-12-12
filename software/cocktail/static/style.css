@@ -149,3 +149,9 @@ body.theme-xmas .sheet{background:linear-gradient(180deg,#1b2a22,#141c18);border
 input[type=range]{width:100%}
 .sbtn,.btn{min-height:40px}
 @media (max-width:600px){ .wrap{padding:10px 10px 80px} th,td{padding:6px 3px;font-size:13px} .num{width:70px} }
+
+.manualbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 12px;margin-bottom:12px;border-radius:14px;border:2px solid var(--line)}
+.manualbar.on{border-color:#ffb020;background:#ffb02022}
+.manualbtn{min-height:48px;font-size:16px;font-weight:800}
+.manualbar.on .manualbtn{background:#ffb020;color:#1a1200;border-color:#ffb020}
+.sbtn[disabled],.btn[disabled]{opacity:.45;cursor:not-allowed}

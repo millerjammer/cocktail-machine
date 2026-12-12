@@ -8,6 +8,19 @@ async function api(p,method="GET",body){
   const j=await r.json().catch(()=>({})); if(r.status===401){showLogin();throw new Error("PIN required");}
   if(!r.ok) throw new Error(typeof j.detail==="string"?j.detail:(j.detail?.[0]?.msg||r.statusText)); return j;
 }
+// Admin moves (jog / go to / home / test lap / set station 1): one at a time. While one is running (or its request is
+// still in flight) the buttons are disabled and a click only shows "busy"; the server also answers 409 "busy".
+let moveReq=false;
+const MOVE_SEL="[data-jog-i],[data-jog-d],[data-goto],#jogdegb,#jogstepsb,#home,#ttest,#sethome,#saveoff";
+const moveBusy=()=>moveReq||!!(data&&(data.machine.maintenance||data.carousel.moving));
+function syncMoveButtons(){ const b=moveBusy(); $$(MOVE_SEL).forEach(e=>e.disabled=b); }
+const moveAct=(p,b,msg)=>{
+  if(moveBusy()){ toast("busy",true); return Promise.resolve(); }
+  moveReq=true; syncMoveButtons();
+  return api(p,"POST",b||{}).then(r=>{msg&&toast(msg);return r;})
+    .catch(e=>{toast(e.message,true);})
+    .finally(()=>refresh().finally(()=>{moveReq=false;syncMoveButtons();}));
+};
 const act=(p,b,msg)=>api(p,"POST",b||{}).then(r=>{msg&&toast(msg);refresh();return r;}).catch(e=>{toast(e.message,true);});
 function showLogin(){ $("#login").hidden=false; $("#app").hidden=true; }
 $("#loginform").onsubmit=async e=>{e.preventDefault();PIN=$("#pin").value;try{await api("/api/admin/login","POST");sessionStorage.setItem("cm_pin",PIN);start();}catch(err){toast("Wrong PIN",true);}};
@@ -17,8 +30,15 @@ const setv=(sel,v)=>{const e=$(sel); if(e && document.activeElement!==e) e.value
 function render(){
   const d=data, m=d.machine, c=d.carousel;
   $("#sub").textContent=`${m.name}${m.simulation?" · SIMULATION":""}`;
-  const cls={idle:"",paused:"off",estop:"off",needs_home:"off"}[m.state]??"busy";
-  $("#status").innerHTML=`<span class="dot ${cls}"></span><span>${m.state}</span>`;
+  const cls={idle:"",paused:"off",estop:"off",needs_home:"off",manual:"off"}[m.state]??"busy";
+  $("#status").innerHTML=`<span class="dot ${cls}"></span><span>${m.manual&&m.state!=="maintenance"?"Manual":m.state}</span>`;
+  for(const [bar,btn,txt] of [["#manualbar","#manual","#manualtxt"],["#manualbar2","#manual2","#manualtxt2"]]){
+    $(bar).classList.toggle("on",!!m.manual);
+    $(btn).textContent=m.manual?"✋ MANUAL - press to EXIT":"✋ Manual mode: OFF";
+    if(bar==="#manualbar2") $(txt).textContent=m.manual?"Bar stopped: no cup checks, no orders. Exit re-homes first if the table is off a stop.":"Any jog / Home / Go to switches Manual on.";
+    else if(m.manual) $(txt).textContent="MANUAL: the bar is stopped - no cup checks, no scale reads, no orders. Guests can still queue. Exit manual re-homes first if the table isn't on a known stop.";
+  }
+  $("#resume").textContent=m.manual?"Exit manual":"Resume bar";
   $("#mmsg").textContent=(m.estop?"⚠️ E-STOP ACTIVE. ":"")+(m.message||"")+(m.maintenance?" · "+m.maintenance:"");
   $("#estopclear").hidden=!m.estop;
   const u=d.urls||{}; $("#urls").innerHTML=`<span>Guest (QR)</span><b>${esc(u.guest)}</b><span>Kiosk (iPad)</span><b>${esc(u.kiosk)}</b><span>Admin</span><b>${esc(u.admin)}</b>`;
@@ -29,6 +49,7 @@ function render(){
   $("#pucks").innerHTML=c.slots.map(s=>`<span class="${s.order_id?(s.status==="ready"?"full ready":"full"):""}">${s.slot+1} @${s.label}: ${s.order_id?esc((s.emoji||"")+" "+s.guest):"free"}</span>`).join("")+
     `<span>${c.pucks-c.pucks_used} of ${c.pucks} pucks free</span>`;
   const t=d.turntable;
+  syncMoveButtons();
   $("#ttinfo").innerHTML=`<span>Homed</span><b>${c.homed?"✓ yes":"<span class='bad'>NO - press Home</span>"}</b>
     <span>At stop</span><b>${t.on_stop?`index ${c.index} · puck 1 at ${c.labels[c.index]}`:"between stops"}${c.moving?" · moving":""}</b>
     <span>X (table °)</span><b>${f1(t.x,3)}</b><span>Steps/°</span><b>${f1(t.steps_per_deg,4)} <span class="muted">(default ${f1(t.default_steps_per_deg,4)})</span></b>`;
@@ -90,7 +111,7 @@ function render(){
   $("#queue").innerHTML=d.queue.map(q=>`<tr><td>${q.id}</td><td>${esc(q.guest)}</td><td>${q.emoji?q.emoji+" ":""}${esc(q.drink)}${q.ice?" 🧊 ice":""}${q.expected_ml?` <span class="muted small">${Math.round(q.expected_ml)} ml</span>`:""}</td><td>${q.status}${q.station?" · "+q.station:""}${q.status==="in_progress"?" "+Math.round(q.progress*100)+"%":""}${q.slot!=null?` <span class="muted">(puck ${q.slot+1})</span>`:""}</td>
     <td style="text-align:right">${q.status==="waiting_glass"?`<button class="sbtn" data-go="${q.id}">Go</button> `:""}${q.status!=="ready"?`<button class="sbtn" data-cancel="${q.id}">${q.status==="in_progress"?"Abort":"Cancel"}</button>`:""}</td></tr>`).join("")||`<tr><td colspan=5 class="muted">Queue empty</td></tr>`;
   $("#recent").innerHTML=d.recent.map(r=>`<tr><td>${r.id}</td><td>${esc(r.guest)}</td><td>${r.emoji?r.emoji+" ":""}${esc(r.drink)}</td><td>${r.status}</td><td class="muted small">${esc(r.message)}</td></tr>`).join("");
-  bind();
+  bind(); syncMoveButtons();
 }
 function fillForms(d){
   const t=d.turntable, sp=d.spin;
@@ -109,7 +130,7 @@ function renderScales(list){
     list.forEach(s=>{const e=document.querySelector(`[data-g="${s.pos}"]`); if(e) e.textContent=s.grams==null?"–":f1(s.grams)+" g";}); return; }
   $("#scales").innerHTML=list.map(s=>`<tr><td><b>${s.label}</b> <span class="muted small">${esc(s.role||"")}</span></td>
     <td><input type="checkbox" data-sen="${s.pos}" ${s.enabled?"checked":""} ${s.configured?"":"disabled"} style="width:auto"></td>
-    <td><b data-g="${s.pos}">${s.enabled?(s.grams==null?"no reading":f1(s.grams)+" g"):"off"}</b>${s.enabled&&s.grams!=null?'<div class="small '+(s.cup?"good":"muted")+'">'+(s.cup?"cup detected":"no cup (empty puck ≈ "+f1(s.puck_g,0)+" g)")+"</div>":""}${s.enabled?`<div class="small muted">raw ${f1(s.raw,0)} · factor ${f1(s.scale_factor,3)}</div>`:""}</td>
+    <td><b data-g="${s.pos}">${s.enabled?(s.grams==null?(s.live===false?"not reading (manual / moving)":"no reading"):f1(s.grams)+" g"):"off"}</b>${s.enabled&&s.grams!=null?'<div class="small '+(s.cup?"good":"muted")+'">'+(s.cup?"cup detected":"no cup (empty puck ≈ "+f1(s.puck_g,0)+" g)")+"</div>":""}${s.enabled?`<div class="small muted">raw ${f1(s.raw,0)} · factor ${f1(s.scale_factor,3)}</div>`:""}</td>
     <td class="row-gap">${s.enabled?`<button class="sbtn" data-tare="${s.pos}">Tare</button><button class="sbtn" data-puck="${s.pos}" title="Put an EMPTY puck (no cup) on this scale first">Use as empty puck</button><input class="num" data-known="${s.pos}" type="number" value="200" style="width:80px"> g <button class="sbtn" data-cal="${s.pos}">Cal</button>`:""}</td>
     <td class="small muted">DT ${s.pins?.dout??"–"} · SCK ${s.pins?.sck??"–"}</td></tr>`).join("");
   $$("[data-sen]").forEach(b=>b.onchange=()=>act(`/api/admin/scales/${b.dataset.sen}/enable`,{enabled:b.checked},b.checked?"Scale enabled":"Scale disabled"));
@@ -120,7 +141,7 @@ function renderScales(list){
 function bind(){
   $$("[data-cancel]").forEach(b=>b.onclick=()=>act(`/api/admin/orders/${b.dataset.cancel}/cancel`,null,"Cancelled"));
   $$("[data-go]").forEach(b=>b.onclick=()=>act(`/api/admin/orders/${b.dataset.go}/go`,null,"Pouring"));
-  $$("[data-goto]").forEach(b=>b.onclick=()=>act("/api/admin/turntable/goto",{index:+b.dataset.goto},"Moving"));
+  $$("[data-goto]").forEach(b=>b.onclick=()=>moveAct("/api/admin/turntable/goto",{index:+b.dataset.goto},"Moving"));
   $$("#pumps tr").forEach(tr=>{
     const id=tr.dataset.p;
     tr.querySelectorAll("[data-f]").forEach(inp=>{
@@ -159,13 +180,15 @@ $("#estopclear").onclick=()=>act("/api/admin/estop",{on:false},"E-stop released 
 $("#pause").onclick=()=>act("/api/admin/pause",null,"Bar paused");
 $("#resume").onclick=()=>act("/api/admin/resume",null,"Bar open");
 $("#stop").onclick=()=>act("/api/admin/stop",null,"Stopped");
-$("#home").onclick=()=>act("/api/admin/home",null,"Homing…");
-$$("[data-jog-i]").forEach(b=>b.onclick=()=>act("/api/admin/turntable/jog",{indexes:+b.dataset.jogI},"Jogging"));
-$$("[data-jog-d]").forEach(b=>b.onclick=()=>act("/api/admin/turntable/jog",{degrees:+b.dataset.jogD}));
-$("#jogdegb").onclick=()=>act("/api/admin/turntable/jog",{degrees:+$("#jogdeg").value},"Jogged");
-$("#jogstepsb").onclick=()=>act("/api/admin/turntable/jog",{steps:Math.round(+$("#jogsteps").value)},"Jogged");
-$("#saveoff").onclick=()=>act("/api/admin/turntable/save-offset",null,"Offset saved for this stop").then(()=>formsFor=null);
-$("#ttest").onclick=()=>act("/api/admin/turntable/test",null,"Test lap");
+$("#home").onclick=()=>moveAct("/api/admin/home",null,"Homing…");
+const toggleManual=()=>act("/api/admin/manual",{on:!(data&&data.machine.manual)},data&&data.machine.manual?"Leaving manual mode…":"Manual mode: bar stopped");
+$("#manual").onclick=toggleManual; $("#manual2").onclick=toggleManual;
+$$("[data-jog-i]").forEach(b=>b.onclick=()=>moveAct("/api/admin/turntable/jog",{indexes:+b.dataset.jogI},"Jogging"));
+$$("[data-jog-d]").forEach(b=>b.onclick=()=>moveAct("/api/admin/turntable/jog",{degrees:+b.dataset.jogD}));
+$("#jogdegb").onclick=()=>moveAct("/api/admin/turntable/jog",{degrees:+$("#jogdeg").value},"Jogged");
+$("#jogstepsb").onclick=()=>moveAct("/api/admin/turntable/jog",{steps:Math.round(+$("#jogsteps").value)},"Jogged");
+$("#saveoff").onclick=()=>moveAct("/api/admin/turntable/save-offset",null,"Offset saved for this stop").then(()=>formsFor=null);
+$("#ttest").onclick=()=>moveAct("/api/admin/turntable/test",null,"Test lap");
 $("#ttsave").onclick=()=>{const offs=$$("[data-off]").map(e=>+e.value);
   act("/api/admin/turntable/settings",{steps_per_deg:+$("#t_spd").value,speed_deg_s:+$("#t_speed").value,accel_deg_s2:+$("#t_acc").value,home_offset_deg:+$("#t_hoff").value,offsets_deg:offs},"Saved - re-home if steps/° or home offset changed").then(()=>formsFor=null);};
 $("#ttdef").onclick=()=>{$("#t_spd").value=data.turntable.default_steps_per_deg;};
@@ -180,7 +203,7 @@ $("#spinsave").onclick=()=>act("/api/admin/spin/settings",{park_deg:+$("#s_park"
 $("#spinen").onchange=e=>act("/api/admin/spin/enable",{enabled:e.target.checked},e.target.checked?"Spin-mix enabled":"Spin-mix disabled - recipes will skip mixing");
 $("#cupsave").onclick=()=>act("/api/admin/cup",{puck_g:+$("#c_puck").value,cup_min_g:+$("#c_min").value,settle_s:+$("#c_settle").value,timeout_s:+$("#c_timeout").value,consecutive:+$("#c_consec").value,stable_g:+$("#c_stable").value},"Cup detection saved").then(()=>formsFor=null);
 $("#dbgon").onchange=e=>act("/api/admin/debug",{enabled:e.target.checked},e.target.checked?"Debug logging on":"Debug logging off");
-$("#sethome").onclick=()=>confirm("Is station 1 (S) exactly where it should be right now?")&&act("/api/admin/turntable/set-home-here",null,"Home offset saved from the current position").then(()=>formsFor=null);
+$("#sethome").onclick=()=>confirm("Is station 1 (S) exactly where it should be right now?")&&moveAct("/api/admin/turntable/set-home-here",null,"Home offset saved from the current position").then(()=>formsFor=null);
 $("#spintest").onclick=()=>act("/api/admin/spin/test",{seconds:+$("#spinsec").value,engage:$("#spineng").checked},"Mix test running");
 const svSend=us=>act("/api/admin/servo",{controller:$("#sv_ctl").value,channel:+$("#sv_ch").value,us});
 $("#sv_go").onclick=()=>svSend(+$("#sv_us").value);
@@ -267,8 +290,11 @@ $("#r_save").onclick=()=>{
 };
 $("#i_add").onclick=()=>recCall("POST","/api/admin/ingredients",{name:$("#i_name").value,abv:+$("#i_abv").value||0},"Ingredient added").then(r=>{ if(r){$("#i_name").value="";$("#i_abv").value=0;} });
 async function refresh(){ try{ data=await api("/api/admin/status"); render(); }catch(e){} }
-async function scalesTick(){ if(document.hidden||!data) return; try{ renderScales(await api("/api/admin/scales")); }catch(e){} }
+let scalesBusy=false;
+async function scalesTick(){ if(document.hidden||!data||scalesBusy||moveBusy()||data.machine.manual) return; scalesBusy=true; try{ renderScales(await api("/api/admin/scales")); }catch(e){} finally{ scalesBusy=false; } }
+let started=false;
 function start(){ $("#login").hidden=true; $("#app").hidden=false; refresh(); loadOctoPorts();
+  if(started) return; started=true;
   const es=new EventSource("/api/events"); let t=null; es.onmessage=()=>{clearTimeout(t);t=setTimeout(refresh,250);};
   setInterval(refresh,5000); setInterval(scalesTick,1000); }
 if(PIN) api("/api/admin/login","POST").then(start).catch(showLogin); else showLogin();

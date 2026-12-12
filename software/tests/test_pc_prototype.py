@@ -68,6 +68,8 @@ def test_estop_and_octopus_unplug_recovery(app_client):
     sim(c, "estop", on=False)
     wait_for(lambda: not c.get("/api/sim/state").json()["estop"])
     sim(c, "home")
+    wait_for(lambda: c.get("/healthz").json()["state"] == "manual", timeout=20)
+    assert c.post("/api/admin/manual", headers=ADMIN, json={"on": False}).status_code == 200
     wait_for(lambda: c.get("/healthz").json()["state"] == "idle", timeout=20)
     sim(c, "octopus_unplug")                       # USB pulled: the loop notices, reconnects and re-homes
     wait_for(lambda: c.get("/api/state").json()["octopus"]["connected"]

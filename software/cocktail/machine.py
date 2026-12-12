@@ -54,6 +54,7 @@ class Machine:
         self.pump_cfg = {int(p["id"]): dict(p) for p in cfg.get("pumps", [])}
         self._load_pump_speeds()
         self.car = cfg["carousel"]
+        self._migrate_scale_wiring_swap(store)
         sd = cfg["hardware"].get("scale_defaults") or {}
         # cup detection: the load cells read the WHOLE puck+cup weight, so a cup is present when the reading is at
         # least (empty-puck reading + cup_min_g). Both are Admin-editable (Admin -> Load cells) and persisted.
@@ -114,6 +115,10 @@ class Machine:
         self.paused = bool(store.get_setting("paused", False))
         self.alerts: list[str] = []
         self.hw_lock = threading.Lock()
+        self.manual = False                       # Admin manual mode: the bar loop does nothing (no cup checks, no orders)
+        self._move_gate = threading.Lock()        # one Admin move at a time; a second request is refused (409 busy), never queued
+        self._scale_lock = threading.Lock()       # one live scale read for the Admin display at a time
+        self._scales_last: list[dict[str, Any]] | None = None
         self._go: set[int] = set()
         self._wake = threading.Event()
         self._stop = threading.Event()
@@ -715,6 +720,7 @@ class Machine:
             "type": "snapshot",
             "machine": {"name": self.mcfg.get("name", "Cocktail Machine"), "state": self.state,
                         "message": self.message, "paused": self.paused, "maintenance": self.maintenance,
+                        "manual": self.manual,
                         "estop": self.inputs.estop_pressed(), "simulation": self.sim,
                         "menu_profile": self.profile, "theme": self.theme(), "sim_speed": self.sim_speed},
             "carousel": {"index": self.tt.index, "homed": self.tt.homed, "moving": self.tt.moving,
@@ -839,6 +845,77 @@ class Machine:
         if parked:
             self._home_phase(f"{what}: park spin arm", t1)
 
+    # ------------------------------------------------------------ manual mode
+    MANUAL_MSG = "Manual mode - the bar is stopped (no cup checks, no orders). Press Exit manual to resume"
+
+    def _enter_manual(self, why: str = "") -> None:
+        """Stop the bar loop. Every Admin move / home / set-station-1 calls this; an in-flight cycle finishes, and a
+        guest waiting for a cup at S goes back to the queue."""
+        if self.manual:
+            return
+        self.manual = True
+        log.info("MANUAL mode ON (%s)", why or "admin")
+        if not self.maintenance:
+            self._set_state("manual", self.MANUAL_MSG)
+        self._wake.set()
+        self.publish(force=True)
+
+    def set_manual(self, on: bool) -> dict[str, Any]:
+        if on:
+            if self.maintenance:
+                raise RuntimeError("busy")
+            self._enter_manual("Admin toggle")
+        else:
+            self.exit_manual()
+        return {"manual": self.manual}
+
+    def exit_manual(self) -> None:
+        """Leave manual mode. Safest: only resume at a known position - if the table isn't homed and sitting on a stop
+        with the arm parked (any jog / offset change leaves it between stops), re-home first, then resume."""
+        if not self.manual:
+            return
+        if not self._move_gate.acquire(blocking=False):
+            raise RuntimeError("busy")
+        try:
+            known = (self.tt.homed and self.tt.on_stop and self.mixer.arm == "parked" and self.hw.octopus.connected
+                     and not self.inputs.estop_pressed())
+            if known:
+                self.manual = False
+                log.info("MANUAL mode OFF (table homed and on a stop)")
+                self._set_state("idle")
+                self._wake.set()
+                self.publish(force=True)
+                self._move_gate.release()
+                return
+            self._maint("Re-homing, then leaving manual mode", self._leave_manual_job, _gate=self._move_gate, _wait=2.0)
+        except BaseException:
+            if self._move_gate.locked():
+                try:
+                    self._move_gate.release()
+                except RuntimeError:
+                    pass
+            raise
+
+    def _leave_manual_job(self) -> None:
+        self.home_all()
+        self.manual = False
+        log.info("MANUAL mode OFF (re-homed)")
+
+    def _maint_move(self, name: str, fn: Callable, *args: Any) -> None:
+        """An Admin table move: enters manual mode, refuses ("busy", HTTP 409) while another move is running - requests
+        never queue behind each other - and the job (always ends with M400) releases the gate only when Marlin is done."""
+        if self.maintenance or not self._move_gate.acquire(blocking=False):
+            raise RuntimeError("busy")
+        try:
+            self._enter_manual(name)
+            self._maint(name, fn, *args, _gate=self._move_gate, _wait=2.0)
+        except BaseException:
+            try:
+                self._move_gate.release()
+            except RuntimeError:
+                pass
+            raise
+
     # --------------------------------------------------------------- worker
     def _in_flight(self) -> bool:
         return any(o is not None for o in self.slots)
@@ -890,6 +967,12 @@ class Machine:
                     self._alert("Octopus disconnected - reconnecting and re-homing")
                 if self.maintenance:
                     time.sleep(0.05)
+                    continue
+                if self.manual:
+                    # Manual mode: nothing runs - no auto-home, no load / pickup / pour, no cup checks, no scale reads
+                    self._set_state("manual", self.MANUAL_MSG)
+                    self._wake.wait(0.3)
+                    self._wake.clear()
                     continue
                 if not self.tt.homed or self.mixer.arm != "parked":
                     if self.mcfg.get("auto_home", True) and not self._estop_latched and not self._home_error:
@@ -956,6 +1039,8 @@ class Machine:
         return loading_slot is not None
 
     def _cycle(self) -> bool:
+        if self.manual:
+            return False
         at = {st: self.tt.slot_at(st) for st in self.STATIONS}
         a_slot = at["load"]
         # ---- pickup at A
@@ -998,7 +1083,7 @@ class Machine:
         others_done.set()
         if load_thread:
             load_thread.join()
-        if self.inputs.estop_pressed() or self._stop.is_set():
+        if self.inputs.estop_pressed() or self._stop.is_set() or self.manual:
             return True
         # ---- rotate?
         if not self._must_move():
@@ -1240,7 +1325,7 @@ class Machine:
         return raw, (raw - sc.offset) / sc.scale_factor
 
     def check_cup(self, station: str | int, label: str = "", settle: bool = True,
-                  empty_ok: bool = False) -> dict[str, Any]:
+                  empty_ok: bool = False, abort_on_manual: bool = False) -> dict[str, Any]:
         """Has a cup arrived at this station?  Waits cup_settle_s (table vibration / HX711 averaging), then polls
         for up to cup_timeout_s and passes as soon as cup_consecutive readings in a row are >= threshold AND stable
         (spread <= cup_stable_g). Fails only when the timeout runs out. Returns present (True/False/None = no scale),
@@ -1258,10 +1343,16 @@ class Machine:
         sp = self.sim_speed if self.sim else 1.0
         t0 = time.monotonic()
         if settle and self.cup_settle_s > 0:
-            time.sleep(self.cup_settle_s / sp)
+            end = time.monotonic() + self.cup_settle_s / sp
+            while time.monotonic() < end:
+                if abort_on_manual and self.manual:
+                    return res
+                time.sleep(min(0.05, max(0.0, end - time.monotonic())))
         window: list[float] = []
         none_reads = 0
         while True:
+            if abort_on_manual and self.manual:
+                return res
             raw, g = self._read_scale(sc)
             res["readings"] += 1
             if g is None:
@@ -1412,6 +1503,8 @@ class Machine:
                                     finished=time.time(), wait_s=waited, station="")
         elif result == "estop":
             self.store.update_order(oid, status="queued", station="", message="Paused by e-stop")
+        elif result == "manual":
+            self.store.update_order(oid, status="queued", station="", message="Paused - the host is adjusting the machine")
         self.publish(force=True)
 
     def _wait_for_glass(self, order: dict[str, Any], others_done: threading.Event, must_move: bool) -> str:
@@ -1431,7 +1524,7 @@ class Machine:
         has_sensor = self.glass_at("load") is not None
         if has_sensor and self.scale_at("load") is not None:
             # the table just moved: let it settle and take a stable reading before deciding "old cup left behind"
-            first = self.check_cup("load", "S", empty_ok=True)["present"]
+            first = self.check_cup("load", "S", empty_ok=True, abort_on_manual=True)["present"]
             seen_empty = not bool(first)
         else:
             seen_empty = not ir_read()
@@ -1452,6 +1545,8 @@ class Machine:
         while not self._stop.is_set():
             if self.inputs.estop_pressed():
                 return "estop"
+            if self.manual:
+                return "manual"
             cur = self.store.get_order(order["id"])
             if not cur or cur["status"] != "waiting_glass":
                 return "cancelled"
@@ -1570,14 +1665,14 @@ class Machine:
         self._alert(msg)
 
     # ---------------------------------------------------------- maintenance
-    def _maint(self, name: str, fn, *args) -> None:
-        if not self.hw_lock.acquire(timeout=0.5):
+    def _maint(self, name: str, fn, *args, _gate: threading.Lock | None = None, _wait: float = 0.5) -> None:
+        if not self.hw_lock.acquire(timeout=_wait):
             raise RuntimeError("Machine is busy - pause the bar and wait for the turntable to clear")
+        self.maintenance = name                 # set before returning to the caller: the very next status shows it
+        self._set_state("maintenance", name)
 
         def run() -> None:
             try:
-                self.maintenance = name
-                self._set_state("maintenance", name)
                 fn(*args)
             except PourAborted as exc:
                 log.warning("%s aborted: %s", name, exc)
@@ -1587,7 +1682,12 @@ class Machine:
             finally:
                 self.maintenance = None
                 self.hw_lock.release()
-                self._set_state("idle")
+                self._set_state("manual" if self.manual else "idle", self.MANUAL_MSG if self.manual else "")
+                if _gate is not None:
+                    try:
+                        _gate.release()
+                    except RuntimeError:
+                        pass
                 self._wake.set()
 
         threading.Thread(target=run, daemon=True, name=f"maint-{name}").start()
@@ -1707,8 +1807,10 @@ class Machine:
         self._maint("Cleaning cycle", self.ctrl.run, jobs)
 
     def admin_home(self) -> None:
+        if self.maintenance:
+            raise RuntimeError("busy")
         self._home_error = ""
-        self._maint("Homing", self.home_all)
+        self._maint_move("Homing", self.home_all)
 
     def _no_cups(self, what: str) -> None:
         if self._in_flight():
@@ -1720,13 +1822,13 @@ class Machine:
             self._no_cups("jogging")
             if not self.tt.homed:
                 raise RuntimeError("Home the turntable first")
-            self._maint(f"Jog {indexes} stop(s)", self._jog_index, int(indexes))
+            self._maint_move(f"Jog {indexes} stop(s)", self._jog_index, int(indexes))
             return
         deg = float(degrees) or (int(steps) / self.tt.steps_per_deg if steps else 0.0)
         if not deg:
             return
         self._no_cups("jogging")
-        self._maint(f"Jog {deg:+.2f} deg", self._jog_deg, deg)
+        self._maint_move(f"Jog {deg:+.2f} deg", self._jog_deg, deg)
 
     def _jog_index(self, k: int) -> None:
         self._admin_prepare_move("jog")
@@ -1744,7 +1846,7 @@ class Machine:
 
     def turntable_goto(self, index: int) -> None:
         self._no_cups("moving the table")
-        self._maint(f"Turntable to stop {index}", lambda: (self._admin_prepare_move("go to stop"), self.tt.goto(int(index))))
+        self._maint_move(f"Turntable to stop {index}", lambda: (self._admin_prepare_move("go to stop"), self.tt.goto(int(index))))
 
     def turntable_test(self, pause_s: float = 1.0) -> None:
         """Index through all 6 stops and back to 0, pausing at each (check alignment by eye)."""
@@ -1759,14 +1861,17 @@ class Machine:
                 self._sync_world()
                 self.publish(force=True)
                 self._sleep(pause_s)
-        self._maint("Turntable test lap", run)
+        self._maint_move("Turntable test lap", run)
 
     def turntable_set_home_here(self) -> dict[str, Any]:
         """Admin: 'the table is exactly at station 1 (S) right now' -> home offset = current angle - switch trigger (X=0).
         Station 1 is index 0, so home_offset = X - offset_of_stop_0, wrapped to (-180, 180]. Stays homed."""
         tt = self.tt
+        if self.maintenance:
+            raise RuntimeError("busy")
         if not tt.homed:
             raise RuntimeError("Home the turntable first")
+        self._enter_manual("set station 1")
         off = tt.x - tt.offsets[0]
         off = (off + 180.0) % 360.0 - 180.0
         if off <= -180.0:
@@ -1780,12 +1885,16 @@ class Machine:
         return tt.settings() | {"x": round(tt.x, 3)}
 
     def turntable_save_offset(self) -> dict[str, Any]:
+        if self.maintenance:
+            raise RuntimeError("busy")
+        self._enter_manual("save stop offset")
         r = self.tt.save_offset_here()
         self.store.set_setting("tt_offsets_deg", self.tt.offsets)
         return r | self.tt.settings()
 
     def turntable_settings(self, **kw: Any) -> dict[str, Any]:
         """Persist steps/deg, home offset, per-stop offsets, speed, accel. steps/deg is pushed to Marlin (M92)."""
+        self._enter_manual("turntable settings")
         if kw.get("steps_per_deg") is not None:
             v = float(kw["steps_per_deg"])
             if not 1 <= v <= 1000:
@@ -1942,6 +2051,7 @@ class Machine:
             return {"reply": [], "status": self.octopus_status()}
         if code[:2] in ("G0", "G1", "G2", "G3") or code in ("G28", "G92"):
             self._no_cups("sending motion G-code")
+            self._enter_manual("G-code console")
             self.tt.homed = False if code in ("G28", "G92") or code[:2] in ("G0", "G1") else self.tt.homed
         if not self.hw_lock.acquire(timeout=0.5):
             raise RuntimeError("Machine is busy - pause the bar first")
@@ -2070,14 +2180,34 @@ class Machine:
         return ok
 
     # scales (one per station possible) -------------------------------------
-    def scales_info(self) -> list[dict[str, Any]]:
+    def _reading_allowed(self) -> bool:
+        """Live scale reads for the Admin display are skipped in manual mode and while a move / job is running, so they
+        never contend with the table (and nothing 'measures cups' while Jim is adjusting)."""
+        return not self.manual and not self.maintenance
+
+    def scales_info(self, live: bool = True) -> list[dict[str, Any]]:
+        """Per-position scale rows for Admin. live=True reads the enabled scales (one reader at a time, never in manual
+        mode / during a move); live=False (the status poll) never touches the hardware and returns the last live rows."""
+        if self._reading_allowed():
+            if live and self._scale_lock.acquire(blocking=False):
+                try:
+                    rows = self._scale_rows(read=True)
+                    self._scales_last = rows
+                    return rows
+                finally:
+                    self._scale_lock.release()
+            if self._scales_last is not None:
+                return self._scales_last
+        return self._scale_rows(read=False)
+
+    def _scale_rows(self, read: bool) -> list[dict[str, Any]]:
         out = []
         for pos in range(self.tt.n):
             spec = self.scale_specs.get(pos, {})
             sc = self.hw.scales.get(pos)
             on = bool(spec.get("enabled"))
             g = raw = None
-            if on and sc is not None:
+            if read and on and sc is not None:
                 try:
                     raw = sc.read_raw()
                     g = None if raw is None else round((raw - sc.offset) / sc.scale_factor, 1)
@@ -2085,11 +2215,36 @@ class Machine:
                     raw = None
             role = {v: k for k, v in self.car["stations"].items()}.get(pos, "")
             out.append({"pos": pos, "label": self.tt.labels[pos], "role": role, "configured": bool(spec),
-                        "enabled": on, "present": sc is not None, "grams": g, "raw": raw,
+                        "enabled": on, "present": sc is not None, "grams": g, "raw": raw, "live": bool(read),
                         "cup": None if g is None else g >= self.cup_threshold_g(pos), "puck_g": self.puck_for(pos),
                         "scale_factor": sc.scale_factor if sc else None, "offset": sc.offset if sc else None,
                         "pins": {"dout": spec.get("dout_gpio"), "sck": spec.get("sck_gpio")}})
         return out
+
+    @staticmethod
+    def _migrate_scale_wiring_swap(store: Any, a: int = 0, b: int = 3) -> None:
+        """One-time (Dec 2026): the HX711 wired to GPIO 5/6 turned out to sit under N (position 3) and the one on GPIO 20/21
+        under S (position 0), so config.yaml now lists the pins swapped. Calibration, tare and the empty-puck weight belong
+        to the load cell, not the table position - and Admin stored them per POSITION - so move them with the cell."""
+        if store.get_setting("scale_wiring_swapped_s_n"):
+            return
+        for kind in ("factor", "offset"):
+            ka, kb = f"scale{a}_{kind}", f"scale{b}_{kind}"
+            va, vb = store.get_setting(ka), store.get_setting(kb)
+            for key, val in ((ka, vb), (kb, va)):
+                if val is None:
+                    store.del_setting(key)
+                else:
+                    store.set_setting(key, val)
+        by_pos = dict(store.get_setting("puck_g_by_pos", {}) or {})
+        pa, pb = by_pos.pop(str(a), None), by_pos.pop(str(b), None)
+        if pb is not None:
+            by_pos[str(a)] = pb
+        if pa is not None:
+            by_pos[str(b)] = pa
+        store.set_setting("puck_g_by_pos", by_pos)
+        store.set_setting("scale_wiring_swapped_s_n", True)
+        log.info("scale wiring swap: S and N HX711 calibration / tare / empty-puck weights exchanged")
 
     def _scale(self, pos: int):
         pos = int(pos)
@@ -2133,12 +2288,16 @@ class Machine:
         return self.scales_info()
 
     # v22-compatible single "pour scale" helpers
-    def scale_read(self) -> dict[str, Any]:
+    def scale_read(self, live: bool = True) -> dict[str, Any]:
         sc = self.scale_at("pour")
         if sc is None:
             return {"enabled": False}
-        return {"enabled": True, "grams": sc.grams(), "raw": sc.read_raw(),
-                "scale_factor": sc.scale_factor, "offset": sc.offset}
+        out = {"enabled": True, "grams": None, "raw": None, "scale_factor": sc.scale_factor, "offset": sc.offset,
+               "live": False}
+        if live and self._reading_allowed():
+            raw = sc.read_raw()                       # one read (it used to read twice)
+            out.update(raw=raw, grams=None if raw is None else (raw - sc.offset) / sc.scale_factor, live=True)
+        return out
 
     def scale_tare(self) -> dict[str, Any]:
         self.scale_tare_pos(self.car["stations"]["pour"])

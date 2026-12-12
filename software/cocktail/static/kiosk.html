@@ -64,7 +64,7 @@ function render(s){
   $("#step").textContent = xmas ? "🎄 Christmas bar · scan to order · we'll call your name" : "Scan to order · pick a drink · we'll call your name";
   const turn=s.queue.find(q=>q.status==="waiting_glass"), ready=s.queue.filter(q=>q.status==="ready"),
         on=s.queue.filter(q=>q.status==="in_progress"), up=s.queue.filter(q=>q.status==="queued");
-  const st={idle:"open",running:"serving",moving:"serving",pickup:"serving",homing:"starting up",needs_home:"paused",paused:"paused",estop:"stopped",maintenance:"maintenance"};
+  const st={idle:"open",running:"serving",moving:"serving",pickup:"serving",homing:"starting up",needs_home:"paused",manual:"paused",paused:"paused",estop:"stopped",maintenance:"maintenance"};
   $("#state").textContent=st[s.machine.state]||s.machine.state;
   if(ready.length){ $("#now").textContent=`🎉 ${ready.map(q=>`${q.guest}${q.emoji?" "+q.emoji:""}`).join(", ")} — your drink is ready!`; $("#nowsub").textContent=ready.map(q=>`${qIcon(q)} ${q.drink}`).join(" · ")+" · take it from the front of the turntable"; }
   else if(turn){ $("#now").textContent=`${turn.guest}, it's your turn`; $("#nowsub").textContent=turn.ice?"Place your cup with ice at the load station (the free puck at the front, S)":"Place your cup at the load station (the free puck at the front, S)"; }

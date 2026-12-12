@@ -8,6 +8,7 @@ verification only need ~+/-2 g, which this easily achieves.
 from __future__ import annotations
 
 import statistics
+import threading
 import time
 
 try:
@@ -57,6 +58,7 @@ class HX711Scale(ScaleBase):
     def __init__(self, dout: int, sck: int, scale_factor: float = 420.0, offset: float = 0.0):
         self.dout, self.sck = dout, sck
         self.scale_factor, self.offset = scale_factor, offset
+        self._io = threading.Lock()            # one bit-bang read at a time (Admin display vs the bar loop)
         self.h = _open_chip()
         lgpio.gpio_claim_input(self.h, dout)
         lgpio.gpio_claim_output(self.h, sck, 0)
@@ -89,12 +91,13 @@ class HX711Scale(ScaleBase):
 
     def read_raw(self, samples: int = 5) -> float | None:
         vals = []
-        for _ in range(samples * 3):
-            v = self._read_once()
-            if v is not None:
-                vals.append(v)
-            if len(vals) >= samples:
-                break
+        with self._io:
+            for _ in range(samples * 3):
+                v = self._read_once()
+                if v is not None:
+                    vals.append(v)
+                if len(vals) >= samples:
+                    break
         return float(statistics.median(vals)) if vals else None
 
     def close(self) -> None:

@@ -95,6 +95,9 @@ def test_estop_requeues_waiting_order(app_client):
     wait_for(lambda: c.get("/healthz").json()["state"] == "needs_home")
     assert order_status(c, oid) == "queued"
     assert c.post("/api/admin/home", headers=ADMIN).status_code == 200
+    wait_for(lambda: c.get("/healthz").json()["state"] == "manual")      # Admin motion = manual mode: nothing runs
+    assert order_status(c, oid) == "queued"
+    assert c.post("/api/admin/manual", headers=ADMIN, json={"on": False}).status_code == 200
     m.hw.world.auto_glass = True
     wait_for(lambda: order_status(c, oid) == "done", timeout=30)
 
@@ -130,7 +133,7 @@ def test_admin_carousel_endpoints(app_client):
             return r if r.status_code != 409 else None
         r = wait_for(call, timeout=5, step=0.1)
         assert r.status_code == 200, (path, r.text)
-        wait_for(lambda: c.get("/healthz").json()["state"] in ("idle", "needs_home"))
+        wait_for(lambda: c.get("/healthz").json()["state"] in ("idle", "needs_home", "manual"))
     snap = c.get("/api/state").json()
     assert snap["carousel"]["homed"] and snap["carousel"]["aligned"] and snap["mix"]["arm"] == "parked"
     assert snap["carousel"]["pucks"] == 6 and len(snap["carousel"]["slots"]) == 6

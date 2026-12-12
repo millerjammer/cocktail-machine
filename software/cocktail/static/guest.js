@@ -156,11 +156,11 @@ function applyTheme(t){ const x=t==="christmas"; document.body.classList.toggle(
   if(snap && snap.machine) curProfile=snap.machine.menu_profile; }
 function renderStatus(){
   const m=snap.machine, el=$("#status"), b=$("#banner"); applyTheme(m.theme);
-  const map={idle:["Open",""],running:["Serving","busy"],moving:["Serving","busy"],pickup:["Serving","busy"],homing:["Starting up","busy"],starting:["Starting up","busy"],needs_home:["Paused","off"],paused:["Paused","off"],estop:["Stopped","off"],maintenance:["Maintenance","busy"]};
+  const map={idle:["Open",""],running:["Serving","busy"],moving:["Serving","busy"],pickup:["Serving","busy"],homing:["Starting up","busy"],starting:["Starting up","busy"],needs_home:["Paused","off"],manual:["Paused","off"],paused:["Paused","off"],estop:["Stopped","off"],maintenance:["Maintenance","busy"]};
   const [txt,cls]=map[m.state]||["Open",""];
   el.innerHTML=`<span class="dot ${cls}"></span><span>${txt}</span>`;
   $("#mname").textContent = m.name; document.title = m.name;
-  const msg = m.state==="paused"?"The bar is paused — you can still queue; we'll pour when we reopen.":m.state==="estop"?"Machine stopped by host. Your place in line is saved.":m.state==="needs_home"?"The host is getting the machine ready — your place in line is saved.":"";
+  const msg = m.state==="paused"?"The bar is paused — you can still queue; we'll pour when we reopen.":m.state==="estop"?"Machine stopped by host. Your place in line is saved.":m.state==="needs_home"?"The host is getting the machine ready — your place in line is saved.":m.state==="manual"?"The host is adjusting the machine — your place in line is saved.":"";
   b.textContent=msg+(m.simulation?" (Simulation mode)":""); b.style.display=(msg||m.simulation)?"block":"none";
 }
 let lastMenu=0, lastSig="";
