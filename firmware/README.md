@@ -7,7 +7,7 @@ homing to a switch, and an emergency parser that acts mid-move.
 
 | Job | Where | Why |
 |---|---|---|
-| Turntable 17HS4401 (6:1 GT2) | Octopus **MOTOR0 = X** | timed steps + trapezoid accel; homing to the hall sensor on **X-STOP** |
+| Turntable 17HS4401 (7.5:1 GT2) | Octopus **MOTOR0 = X** | timed steps + trapezoid accel; homing to the hall sensor on **X-STOP** |
 | Spin-mix wheel, pancake 17HE08 | Octopus **MOTOR1 = Y** | fast back-and-forth strokes (G91 G1 Y±…); see "Why Y and not E0" |
 | Big pumps 1–4 | Pi → MCP23017 → 1 four-channel MOSFET board | `pumps[].out: "mcp:0"`…`"mcp:3"` |
 | Small pumps 5–8 (v25.1) | Octopus **FAN0–FAN3** (PWM, 12 V rail jumper) | `pumps[].out: "fan:0"`…`"fan:3"`; speed = `M106 P<n> S<0-255>` |
@@ -27,11 +27,11 @@ homing to a switch, and an emergency parser that acts mid-move.
 ## Units (1 unit = 1 degree)
 | Axis | Motor | Driver / microsteps | Drive | steps/unit | App defaults |
 |---|---|---|---|---|---|
-| X | 17HS4401 (1.8°, 1.7 A) | A4988, 1/16 (MS1-3 jumpers ON) | 20T → 120T GT2 = 6:1 | 200×16×6/360 = **53.3333** | 45 °/s cruise, 120 °/s² accel, home 15 °/s |
+| X | 17HS4401 (1.8°, 1.7 A) | A4988, 1/16 (MS1-3 jumpers ON) | 16T → 120T GT2 = 7.5:1 | 200×16×7.5/360 = **66.6667** | 45 °/s cruise, 120 °/s² accel, home 15 °/s |
 | Y | 17HE08 pancake (1.8°) | A4988, 1/16 | wheel on the shaft | 200×16/360 = **8.8889** | 170 rpm (1020 °/s), reverse every 1.0 s, 6000 °/s² |
 
 Feedrates in G-code are **units/min** (`G1 X60 F2700` = 60° at 45 °/s). The app sends on every connect:
-`M92 X53.3333 · M203 X67.5 · M201 X120 · M211 S0 · G90 · M92 Y8.8889 · M203 Y1530 · M201 Y6000 · M204 P6000 T6000 · M84 S0`.
+`M92 X66.6667 · M203 X67.5 · M201 X120 · M211 S0 · G90 · M92 Y8.8889 · M203 Y1530 · M201 Y6000 · M204 P6000 T6000 · M84 S0`.
 Change steps/° in **Admin → Turntable** (stored in the app DB, not EEPROM).
 
 **Turntable moves always finish counter-clockwise** (positive X). A reverse move overshoots by `approach_deg` (2°) and comes

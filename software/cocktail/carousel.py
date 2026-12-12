@@ -74,7 +74,7 @@ class Interlocks:
 
 
 def default_steps_per_deg(c: dict[str, Any]) -> float:
-    return float(c.get("motor_steps_per_rev", 200)) * float(c.get("microsteps", 16)) * float(c.get("gear_ratio", 6)) / 360.0
+    return float(c.get("motor_steps_per_rev", 200)) * float(c.get("microsteps", 16)) * float(c.get("gear_ratio", 7.5)) / 360.0
 
 
 class Turntable:

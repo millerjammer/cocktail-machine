@@ -2,7 +2,7 @@
 
 Python 3.10+ · FastAPI/uvicorn · SQLite · pyserial (Marlin) · smbus2 (MCP23017, PCA9685) · lgpio (HX711) · vanilla JS, no build step.
 
-**v25 hardware:** a flat turntable with **6 pucks** (17HS4401, 6:1 GT2) and **spin-mix at station B**. At B a servo lowers a sprung
+**v25 hardware:** a flat turntable with **6 pucks** (17HS4401, 7.5:1 GT2) and **spin-mix at station B**. At B a servo lowers a sprung
 arm and a pancake 17HE08 wheel spins the puck **back and forth**. There's no ice station and no stir spoon: ice goes into the glass
 by hand. The Pi runs this app and talks G-code to a **BTT Octopus V1.1 running Marlin** (A4988s) over the Pi's GPIO UART (TFT header; USB still works). Pumps run through an
 I2C expander and one MOSFET board (big pumps 1–4); small pumps 5–8 are on the Octopus PWM fan ports FAN0–FAN3 (v25.1), the servo through a PCA9685 (or a Pololu Maestro), and the load cells through HX711s (2 of up to 6
@@ -138,7 +138,7 @@ Works on a phone and an iPad. Settings persist in the DB (`settings` table) and 
 1. **Octopus:** status, firmware, M114/M119 read, console (`M503`, `M119`…), Reconnect. Motion commands are refused while drinks
    are on the table.
 2. **Turntable:** Home; jog by stop, by degrees (±0.1/±1/any) or by motor steps; **Go to** any stop; **Save offset** at the
-   current position for that stop; steps/° (default 200×16×6/360 = 53.3333), speed, accel, home offset; **Test lap**.
+   current position for that stop; steps/° (default 200×16×7.5/360 = 66.6667), speed, accel, home offset; **Test lap**.
 3. **Spin-mix:** live servo slider → Save as PARK / ENGAGE; park/engage buttons; wheel rpm, reverse interval, accel; mix test
    (engaged or in free air).
 4. **Load cells:** per stop enable/disable (S and N on by default), live grams (1 s refresh), Tare, Cal with a known weight, pins shown.

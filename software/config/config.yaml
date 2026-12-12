@@ -39,7 +39,7 @@ wifi:
   security: WPA
 
 # ---------------------------------------------------------------------------
-# v25 turntable: Ø280 discs, 6 cup pucks (one per station, so at most 6 drinks on the table), 17HS4401 via 6:1 GT2.
+# v25 turntable: Ø280 discs, 6 cup pucks (one per station, so at most 6 drinks on the table), 17HS4401 via 7.5:1 GT2 (16T pulley -> 120T ring).
 # Positions are numbered CCW from the front (seen from above), matching the CAD station letters:
 #   pos 0 S 270° front  load / pickup      pos 3 N  90° back   pour (fixed nozzle)
 #   pos 1 D 330°        (waiting)          pos 4 B 150°        spin-mix
@@ -51,8 +51,8 @@ carousel:
   stations: {load: 0, pour: 3, mix: 4}
   motor_steps_per_rev: 200
   microsteps: 16                # A4988 MS1+MS2+MS3 jumpers fitted on the Octopus socket = 1/16
-  gear_ratio: 6.0               # 6:1 GT2 reduction
-  steps_per_deg: null           # null = 200 x 16 x 6 / 360 = 53.333; Admin -> Turntable saves a measured value
+  gear_ratio: 7.5               # 7.5:1 GT2 reduction (16T pulley -> 120T ring)
+  steps_per_deg: null           # null = 200 x 16 x 7.5 / 360 = 66.6667; Admin -> Turntable saves a measured value
   index_speed_deg_s: 45         # cruise: 60° in ~1.7 s with the accel below
   accel_deg_s2: 120             # ~0.025 g at the cup radius (R 119 mm) - loaded table, cups don't slosh
   home_speed_deg_s: 15
