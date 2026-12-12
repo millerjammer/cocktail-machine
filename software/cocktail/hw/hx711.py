@@ -20,18 +20,36 @@ from .base import ScaleBase
 
 def _open_chip() -> int:
     """Open the gpiochip that drives the 40-pin header (label 'pinctrl-*').
-    Pi 4: gpiochip0 (pinctrl-bcm2711). Pi 5: gpiochip0 on kernels >= 6.6.45,
-    gpiochip4 on older ones (pinctrl-rp1)."""
-    for chip in range(0, 6):
+    Pi 3/4: gpiochip0 (pinctrl-bcm2835/2711). Pi 5: gpiochip0 on kernels >= 6.6.45,
+    gpiochip4 on older ones (pinctrl-rp1).  lgpio may return the label as bytes,
+    so decode it; fall back to the first chip with >= 54 lines (the SoC bank)."""
+    seen = []
+    fallback = None
+    for chip in range(0, 16):
         try:
             h = lgpio.gpiochip_open(chip)
-        except lgpio.error:
+        except Exception as e:  # missing chip or permission denied
+            seen.append(f"gpiochip{chip}: {e}")
             continue
-        label = str(lgpio.gpio_get_chip_info(h)[2])
-        if label.startswith("pinctrl-"):
+        info = lgpio.gpio_get_chip_info(h)
+        lines, name, label = info[0], info[1], info[2]
+        if isinstance(label, bytes):
+            label = label.decode(errors="ignore")
+        if isinstance(name, bytes):
+            name = name.decode(errors="ignore")
+        label = str(label).strip("\x00 ")
+        seen.append(f"gpiochip{chip}: {name} '{label}' {lines} lines")
+        if "pinctrl" in label:
+            if fallback is not None:
+                lgpio.gpiochip_close(fallback)
             return h
-        lgpio.gpiochip_close(h)
-    raise RuntimeError("no pinctrl gpiochip found")
+        if fallback is None and lines >= 54:
+            fallback = h
+        else:
+            lgpio.gpiochip_close(h)
+    if fallback is not None:
+        return fallback
+    raise RuntimeError("no pinctrl gpiochip found (" + "; ".join(seen) + ")")
 
 
 class HX711Scale(ScaleBase):
