@@ -780,12 +780,22 @@ class Machine:
 
     def home_all(self) -> None:
         """Park the spin arm first (it must never touch a moving puck), then home the turntable."""
+        t0 = time.monotonic()
         if self.inputs.estop_pressed():
             raise InterlockError("release the e-stop first")
+        was_connected = self.hw.octopus.connected
         self.octopus_connect()
+        self._home_phase("Octopus connect" + ("" if was_connected else " (reconnected + config)"), t0)
+        t1 = time.monotonic()
         self.hw.octopus.command("M17")
-        self.mixer.park()
+        self._home_phase("M17 enable steppers", t1)
+        t1 = time.monotonic()
+        parked = self._park_arm_if_needed()
+        self._home_phase("park spin arm" + ("" if parked else " (already parked, skipped)"), t1)
+        t1 = time.monotonic()
         self.tt.home()
+        self._home_phase("G28 + move to station 1", t1)
+        self._home_phase("total", t0)
         # the physical slot <-> order mapping is unknown after a (re)home
         for s, oid in enumerate(self.slots):
             if oid is not None:
@@ -799,6 +809,35 @@ class Machine:
         self.stage.clear()
         self._estop_latched = False
         self._home_error = ""
+
+    def _home_phase(self, name: str, t0: float) -> None:
+        """Timing of one homing / Admin-move phase (debug logging, `journalctl -u cocktail -f`)."""
+        dbg(log, "HOME phase %s took %.2f s", name, time.monotonic() - t0)
+
+    def _park_arm_if_needed(self) -> bool:
+        """Make sure the spin arm is clear of the table before it rotates. Parks it (and waits for the servo)
+        only when it is not already known to be parked. Returns True if a park move was made."""
+        mx = self.mixer
+        if not mx.enabled or mx.servo is None or mx.arm == "parked":
+            if not mx.enabled or mx.servo is None:
+                mx.arm = "parked"
+            return False
+        mx.park()
+        return True
+
+    def _admin_prepare_move(self, what: str) -> None:
+        """Shared start of every Admin turntable move (jog, go to stop, test lap): connect only if needed, park the
+        arm only if it is not parked, and never read the scales (the 'no drinks' guard is the order/slot state)."""
+        t0 = time.monotonic()
+        if self.inputs.estop_pressed():
+            raise InterlockError("release the e-stop first")
+        was_connected = self.hw.octopus.connected
+        self.octopus_connect()
+        self._home_phase(f"{what}: Octopus connect" + ("" if was_connected else " (reconnected + config)"), t0)
+        t1 = time.monotonic()
+        parked = self._park_arm_if_needed()
+        if parked:
+            self._home_phase(f"{what}: park spin arm", t1)
 
     # --------------------------------------------------------------- worker
     def _in_flight(self) -> bool:
@@ -1206,8 +1245,11 @@ class Machine:
         for up to cup_timeout_s and passes as soon as cup_consecutive readings in a row are >= threshold AND stable
         (spread <= cup_stable_g). Fails only when the timeout runs out. Returns present (True/False/None = no scale),
         last/max grams, readings, seconds."""
-        sc = self.scale_at(station)
         res: dict[str, Any] = {"present": None, "last": None, "max": None, "readings": 0, "seconds": 0.0}
+        pos = self._station_pos(station)
+        if pos not in (self._station_pos("load"), self._station_pos("pour")):
+            return res                      # settled cup checks only at load/pickup (S) and pour (N)
+        sc = self.scale_at(station)
         if sc is None:
             return res
         pos = self._station_pos(station)
@@ -1452,11 +1494,8 @@ class Machine:
                 st["mix"] = True
                 self._note(oid, "Spin-mix is switched off - skipped mixing")
                 return
-            present = self.check_cup("mix", "B")["present"] if self.scale_at("mix") is not None else None
-            if present is False:
-                st["mix"] = True
-                self._note(oid, "No cup seen at the spin-mix station - skipped mixing")
-                return
+            # No scale check at the spin station: the cup was checked at load (S) and pour (N), and the slot's
+            # order state says a drink is here. (Admin maintenance moves never read the scales either.)
             msg = self.mixer.mix(self.mix_seconds(d), stop)
             if stop():
                 return
@@ -1690,12 +1729,12 @@ class Machine:
         self._maint(f"Jog {deg:+.2f} deg", self._jog_deg, deg)
 
     def _jog_index(self, k: int) -> None:
-        self.octopus_connect()
+        self._admin_prepare_move("jog")
         self.tt.goto((self.tt.index + k) % self.tt.n)
         self._sync_world()
 
     def _jog_deg(self, deg: float) -> None:
-        self.octopus_connect()
+        self._admin_prepare_move("jog")
         self.tt.jog_deg(deg)
         self._sync_world()
 
@@ -1705,14 +1744,14 @@ class Machine:
 
     def turntable_goto(self, index: int) -> None:
         self._no_cups("moving the table")
-        self._maint(f"Turntable to stop {index}", lambda: (self.octopus_connect(), self.tt.goto(int(index))))
+        self._maint(f"Turntable to stop {index}", lambda: (self._admin_prepare_move("go to stop"), self.tt.goto(int(index))))
 
     def turntable_test(self, pause_s: float = 1.0) -> None:
         """Index through all 6 stops and back to 0, pausing at each (check alignment by eye)."""
         self._no_cups("a test lap")
 
         def run() -> None:
-            self.octopus_connect()
+            self._admin_prepare_move("test lap")
             if not self.tt.homed:
                 self.home_all()
             for _ in range(self.tt.n):
